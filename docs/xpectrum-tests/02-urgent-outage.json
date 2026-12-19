@@ -1,0 +1,16 @@
+{
+  "id": "XT-02",
+  "description": "Mandatory #2: Urgent confirmed outage (TECH-01, portalOutage=true)",
+  "systemStatusOverride": { "portalOutage": true, "incidentId": "INC-PORTAL-001" },
+  "payload": { "ticketId": "XT-02", "text": "Portal is down, nobody can log in" },
+  "expected": {
+    "category": "technical",
+    "urgency": "high",
+    "sources": ["TECH-01"],
+    "destinationQueue": "it_support",
+    "needsHuman": true,
+    "missingFieldIds": [],
+    "proposedAction": "Technical Incident",
+    "actionStatus": "none"
+  }
+}

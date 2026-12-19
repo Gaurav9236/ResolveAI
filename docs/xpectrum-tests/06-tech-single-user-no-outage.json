@@ -1,0 +1,15 @@
+{
+  "id": "XT-06",
+  "description": "Single-user portal error (TECH-01, portalOutage=false)",
+  "systemStatusOverride": { "portalOutage": false },
+  "payload": { "ticketId": "XT-06", "text": "I cannot log into the portal, the page keeps crashing with an error" },
+  "expected": {
+    "category": "technical",
+    "urgency": "medium",
+    "sources": ["TECH-01"],
+    "destinationQueue": "it_support",
+    "needsHuman": false,
+    "missingFieldIds": ["student_id", "error_message"],
+    "actionStatus": "none"
+  }
+}

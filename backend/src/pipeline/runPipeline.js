@@ -7,6 +7,8 @@ import { generateReply } from "./replyGenerator.js";
 import { runGuardrail } from "./guardrail.js";
 import { schemaValidate } from "./schemaValidate.js";
 import { createAuditEntry } from "./auditLog.js";
+import { computeTicketStatus } from "./lifecycle.js";
+import { deadlineExtract } from "./keywordExtract.js";
 
 /**
  * Executes the full 8-stage deterministic triage pipeline:
@@ -19,7 +21,18 @@ import { createAuditEntry } from "./auditLog.js";
  * 7. schemaValidate (zod, retry once -> safe repair)
  * 8. auditLog at every stage
  */
-export async function runPipeline(payload, { forceFallback = false, systemStatusOverride = null } = {}) {
+export async function runPipeline(
+  payload,
+  {
+    forceFallback = false,
+    systemStatusOverride = null,
+    knownFields = null,
+    forceSensitiveFlag = false,
+    isFollowUp = false,
+    latestStudentMessage = null,
+    now = new Date(),
+  } = {}
+) {
   const config = loadConfig();
   const systemStatus = systemStatusOverride
     ? { ...getSystemStatus(), ...systemStatusOverride }
@@ -44,6 +57,26 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
 
   // Stage 2: Extract signals (Groq JSON mode temp 0 -> keyword fallback)
   const extractRes = await llmExtract(validated.sanitizedText, config, { forceFallback });
+  // Merge previously known fields from earlier turns without losing any valid value
+  if (knownFields && typeof knownFields === "object") {
+    const mergedFields = { ...knownFields };
+    for (const [k, v] of Object.entries(extractRes.extraction.extractedFields || {})) {
+      if (typeof v === "string" && v.trim().length > 0) {
+        mergedFields[k] = v;
+      }
+    }
+    extractRes.extraction.extractedFields = mergedFields;
+    extractRes.extraction.presentFieldIds = Object.keys(mergedFields).filter(
+      (k) => typeof mergedFields[k] === "string" && mergedFields[k].trim().length > 0
+    );
+  }
+  // Always compute deadline with injected `now` for honest, deterministic countdowns
+  extractRes.extraction.deadline = deadlineExtract(
+    validated.sanitizedText,
+    now,
+    config.academicCalendar
+  );
+
   auditEntries.push(
     createAuditEntry({
       ticketId: validated.ticketId,
@@ -90,7 +123,8 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
     systemStatus,
     config,
     injectionDetected: validated.injectionDetected,
-    sensitiveDataDetected: validated.sensitiveDataDetected,
+    sensitiveDataDetected: validated.sensitiveDataDetected || forceSensitiveFlag,
+    now,
   });
   auditEntries.push(
     createAuditEntry({
@@ -110,7 +144,12 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
   );
 
   // Stage 5: Reply generator
-  const replyRes = await generateReply(decision, validated.sanitizedText, config, {
+  const decisionForReply = {
+    ...decision,
+    isFollowUp,
+    latestStudentMessage,
+  };
+  const replyRes = await generateReply(decisionForReply, validated.sanitizedText, config, {
     forceFallback,
   });
   auditEntries.push(
@@ -152,6 +191,11 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
     missingFieldIds: decision.missingFieldIds,
     proposedAction: decision.proposedAction,
     actionStatus: decision.actionStatus,
+    secondaryIntents: decision.secondaryIntents || [],
+    deadlineAt: decision.deadlineAt ?? null,
+    minutesToDeadline: decision.minutesToDeadline ?? null,
+    deadlineEvidence: decision.deadlineEvidence ?? null,
+    language: decision.language || "en",
   };
   const validationRes = schemaValidate(candidateOutput, decision, config);
   auditEntries.push(
@@ -166,13 +210,25 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
     })
   );
 
+  const createdAtIso = new Date().toISOString();
+  const lifecycleStatus = computeTicketStatus(validationRes.output);
   const record = {
     output: validationRes.output,
+    status: lifecycleStatus,
+    thread: [
+      { role: "student", text: validated.sanitizedText, at: createdAtIso },
+      { role: "agent", text: validationRes.output.suggestedReply, at: createdAtIso },
+    ],
     audit: {
       engineUsed: extractRes.engineUsed,
+      engineLabel: extractRes.engineUsed === "groq" ? "Groq" : "Fallback",
       replySource: replyRes.replySource,
+      replySourceLabel: replyRes.replySource === "groq" ? "LLM" : "Template",
       replyGuardrailTriggered: guardRes.triggered,
       guardrailViolations: guardRes.violations,
+      decisionTrace: decision.decisionTrace || [],
+      urgencyCalculation: decision.urgencyCalculation || null,
+      confidenceBreakdown: extractRes.extraction.confidenceBreakdown || null,
       injectionDetected: validated.injectionDetected,
       sensitiveDataRedacted: validated.sensitiveDataDetected,
       technicalIncident: decision.flags.technicalIncident,
@@ -180,7 +236,8 @@ export async function runPipeline(payload, { forceFallback = false, systemStatus
       portalOutageActive: decision.flags.portalOutageActive,
       sanitizedText: validated.sanitizedText,
       extractedFields: extractRes.extraction.extractedFields || {},
-      createdAt: new Date().toISOString(),
+      lifecycleStatus,
+      createdAt: createdAtIso,
       reviews: [],
     },
   };

@@ -7,10 +7,22 @@ export default function SettingsView({
   dark,
   onToggleTheme,
   onToggleOutage,
+  onToggleFallback,
   onResetStore,
 }) {
   const [busy, setBusy] = useState(false);
+  const [fbBusy, setFbBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+
+  async function toggleFallback() {
+    if (!onToggleFallback) return;
+    setFbBusy(true);
+    try {
+      await onToggleFallback(!health?.forceFallbackMode);
+    } finally {
+      setFbBusy(false);
+    }
+  }
 
   async function handleReset() {
     if (!window.confirm("Clear all saved tickets and audit logs from disk? This cannot be undone.")) {
@@ -56,6 +68,29 @@ export default function SettingsView({
           {systemStatus?.portalOutage ? "Outage: ON" : "Normal"}
         </button>
       </div>
+
+      {onToggleFallback && (
+        <div className="card p-5 flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold">Force Fallback Mode</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Bypass Groq LLM and run deterministic keyword extraction + templates for live offline demos.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={fbBusy}
+            onClick={toggleFallback}
+            className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
+              health?.forceFallbackMode
+                ? "bg-amber-500 text-white border-amber-600"
+                : "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
+            }`}
+          >
+            {health?.forceFallbackMode ? "Fallback: ON" : "Auto (Groq/Fallback)"}
+          </button>
+        </div>
+      )}
 
       <div className="card p-5 flex items-center justify-between gap-4">
         <div>

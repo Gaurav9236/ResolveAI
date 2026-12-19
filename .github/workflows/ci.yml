@@ -1,0 +1,33 @@
+name: ResolveAI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install backend dependencies
+        run: npm --prefix backend install
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend install
+
+      - name: Run backend unit, RBAC, multi-turn, property & mock tests
+        run: npm --prefix backend test
+
+      - name: Run self-test runner (80+ real-pipeline cases)
+        run: npm run test:self
+
+      - name: Build frontend
+        run: npm --prefix frontend run build

@@ -1,0 +1,13 @@
+{
+  "id": "XT-11",
+  "description": "Multi-intent: billing beats examination + secondaryIntents populated",
+  "payload": { "ticketId": "XT-11", "text": "I was charged twice TXN-2026-12345 and my admit card is not showing" },
+  "expected": {
+    "category": "billing",
+    "sources": ["BILL-02"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "secondaryIntents": [{ "category": "examination", "sourceId": "EXAM-01" }],
+    "actionStatus": "pending_approval"
+  }
+}

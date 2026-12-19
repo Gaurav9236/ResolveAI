@@ -55,12 +55,38 @@ Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`:
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | Backend HTTP port |
+| `NODE_ENV` | `development` | Set `production` to enforce strict CORS & `WEBHOOK_KEY` |
 | `GROQ_API_KEY` | *(empty)* | Groq API key (never exposed to frontend; empty uses deterministic fallback) |
 | `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq model name |
 | `GROQ_TIMEOUT_MS` | `8000` | Timeout before retry / fallback |
-| `FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed CORS origin |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed CORS origin (no wildcard fallback in production) |
+| `WEBHOOK_KEY` | *(empty)* | Required `x-webhook-key` header for `POST /api/webhook/tickets` (warns & allows if empty in dev; `503` in prod) |
 | `PERSIST_STORE` | `false` | Set `true` to persist tickets & audit logs to JSON files |
 | `STORE_DIR` | `./data` | Directory for JSON persistence when `PERSIST_STORE=true` |
+
+---
+
+## Security & Role-Based Access Control (RBAC)
+
+- **Helmet & Strict CORS**: `helmet()` security headers enabled; CORS restricted strictly to `FRONTEND_ORIGIN` in production (no `|| true` fallback).
+- **Rate Limiting**: `express-rate-limit` enforces **60 req/min per IP** on `/api` and **10 req/min per IP** on `/api/auth/login`.
+- **Login Lockout**: 5 consecutive failed login attempts lock that email for **5 minutes** (`429` with `Retry-After`).
+- **Input Hardening**: `64kb` JSON body limit, control characters stripped from ticket text, non-string `text` rejected (`400`), `:id` route params validated (`^[A-Za-z0-9\-_]{1,40}$`).
+- **Self-Approval Guard**: Audit events record `reviewer.id`; a reviewer **cannot approve** a ticket they submitted (`403`).
+
+| Route | Access |
+|---|---|
+| `POST /api/tickets`, `GET /api/kb`, `GET /api/health`, `GET /api/system-status`, `GET/POST /api/demo/*` | Public |
+| `POST /api/webhook/tickets` | Public with `x-webhook-key` matching `WEBHOOK_KEY` |
+| `GET /api/tickets`, `GET /api/tickets/:id`, `GET /api/audit`, `GET /api/analytics`, `POST /api/tickets/:id/review` | `reviewer` or `admin` |
+| `POST /api/system-status`, `POST /api/store/reset`, `GET /api/tests/run` | `admin` only |
+
+### Fictional Demo Accounts
+- **Student:** `student@resolveai.edu` / `Student@2026`
+- **Reviewer:** `reviewer@resolveai.edu` / `Resolve@2026`
+- **Admin:** `admin@resolveai.edu` / `Admin@2026`
+
+See [`docs/CONFIDENCE.md`](docs/CONFIDENCE.md) for the calibrated confidence formula.
 
 ---
 

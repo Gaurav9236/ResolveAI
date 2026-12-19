@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Plus, Search, X, Download } from "lucide-react";
 import { UrgencyBadge, StatusBadge, QueueBadge } from "./Badges.jsx";
+import { EngineBadges } from "./DecisionWhyPanel.jsx";
 import { exportTicketsCsv, exportTicketsJson } from "../utils/export.js";
 
 export default function TicketsView({
@@ -213,7 +214,8 @@ export default function TicketsView({
         </div>
       )}
 
-      <div className="card overflow-hidden">
+      {/* Desktop Table (md+) */}
+      <div className="card overflow-hidden hidden md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -224,22 +226,32 @@ export default function TicketsView({
                 <th className="py-2.5 px-4">Queue</th>
                 <th className="py-2.5 px-4">Action Status</th>
                 <th className="py-2.5 px-4">Confidence</th>
+                <th className="py-2.5 px-4">Engine</th>
                 <th className="py-2.5 px-4">Message</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-zinc-400">
-                    No tickets found.
+                  <td colSpan={8} className="py-10 text-center text-zinc-500">
+                    No tickets match your filter. Click <strong>New Ticket</strong> to create one.
                   </td>
                 </tr>
               ) : (
                 filtered.map((t) => (
                   <tr
                     key={t.output.ticketId}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`Open ticket ${t.output.ticketId}`}
                     onClick={() => onOpenTicket(t.output.ticketId)}
-                    className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenTicket(t.output.ticketId);
+                      }
+                    }}
+                    className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40 focus:outline-none focus-visible:bg-indigo-50/60 dark:focus-visible:bg-indigo-500/10 transition-colors"
                   >
                     <td className="py-3 px-4 font-mono font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {t.output.ticketId}
@@ -259,6 +271,9 @@ export default function TicketsView({
                     <td className="py-3 px-4 tabular-nums text-zinc-700 dark:text-zinc-300">
                       {t.output.confidence}%
                     </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <EngineBadges audit={t.audit} />
+                    </td>
                     <td className="py-3 px-4 text-zinc-500 dark:text-zinc-400 max-w-xs truncate">
                       {t.audit?.sanitizedText}
                     </td>
@@ -268,6 +283,37 @@ export default function TicketsView({
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Mobile Cards (<md) */}
+      <div className="space-y-3 md:hidden">
+        {filtered.length === 0 ? (
+          <div className="card p-8 text-center text-xs text-zinc-500">
+            No tickets match your filter.
+          </div>
+        ) : (
+          filtered.map((t) => (
+            <button
+              key={t.output.ticketId}
+              type="button"
+              onClick={() => onOpenTicket(t.output.ticketId)}
+              className="card w-full p-4 text-left space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-semibold">{t.output.ticketId}</span>
+                <span className="text-[11px] tabular-nums text-zinc-500">{t.output.confidence}%</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <UrgencyBadge urgency={t.output.urgency} />
+                <StatusBadge status={t.output.actionStatus} />
+                <QueueBadge queue={t.output.destinationQueue} />
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                {t.audit?.sanitizedText}
+              </p>
+            </button>
+          ))
+        )}
       </div>
     </div>
   );

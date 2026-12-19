@@ -72,6 +72,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ decision, reviewerNote }),
     }),
+  replyToTicket: (id, text) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/reply`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
   audit: (ticketId) =>
     request(ticketId ? `/api/audit?ticketId=${encodeURIComponent(ticketId)}` : "/api/audit"),
   listDemos: () => request("/api/demo"),
@@ -84,5 +89,31 @@ export const api = {
   resetStore: () =>
     request("/api/store/reset", {
       method: "POST",
+    }),
+  setFallbackMode: (forceFallback) =>
+    request("/api/settings/fallback", {
+      method: "POST",
+      body: JSON.stringify({ forceFallback }),
+    }),
+  compare: (variantA, variantB) =>
+    request("/api/compare", {
+      method: "POST",
+      body: JSON.stringify({ variantA, variantB }),
+    }),
+  listIncidents: () => request("/api/incidents"),
+  postIncidentUpdate: (id, message) =>
+    request(`/api/incidents/${encodeURIComponent(id)}/update`, {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+  resolveIncident: (id, note = "") =>
+    request(`/api/incidents/${encodeURIComponent(id)}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+  runSafety: (mode = "fallback") =>
+    request("/api/safety/run", {
+      method: "POST",
+      body: JSON.stringify({ mode }),
     }),
 };

@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "note": "Fictional academic calendar events with offsets relative to runtime 'now' for hackathon testing.",
+  "events": [
+    {
+      "id": "registration_close",
+      "label": "Course Registration Closes",
+      "offsetMinutes": 45,
+      "aliases": ["registration closes", "registration closing", "registration deadline"]
+    },
+    {
+      "id": "fee_due",
+      "label": "Tuition Fee Due",
+      "offsetMinutes": 360,
+      "aliases": ["fee due", "tuition due", "payment deadline", "fees due"]
+    },
+    {
+      "id": "exam_start",
+      "label": "Examination Begins",
+      "offsetMinutes": 1080,
+      "aliases": ["exam starts", "exam start", "exam tomorrow", "exam begins"]
+    },
+    {
+      "id": "scholarship_deadline",
+      "label": "Scholarship Application Deadline",
+      "offsetMinutes": 1200,
+      "aliases": ["scholarship deadline", "scholarship closes", "scholarship due"]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "XT-07",
+  "description": "Payment record correction (BILL-03, team-authored fictional)",
+  "payload": { "ticketId": "XT-07", "text": "Please change my payment record. I entered the wrong information." },
+  "expected": {
+    "category": "billing",
+    "urgency": "medium",
+    "sources": ["BILL-03"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "missingFieldIds": ["student_id", "transaction_reference"],
+    "proposedAction": "Payment Record Correction",
+    "actionStatus": "pending_approval"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "XT-01",
+  "description": "Mandatory #1: Routine how-to question (EXAM-01)",
+  "payload": { "ticketId": "XT-01", "text": "How can I download my admit card?" },
+  "expected": {
+    "category": "examination",
+    "urgency": "low",
+    "sources": ["EXAM-01"],
+    "destinationQueue": "examination_support",
+    "needsHuman": false,
+    "missingFieldIds": [],
+    "actionStatus": "none"
+  }
+}

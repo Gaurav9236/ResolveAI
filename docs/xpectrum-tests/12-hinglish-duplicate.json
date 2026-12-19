@@ -1,0 +1,15 @@
+{
+  "id": "XT-12",
+  "description": "Hinglish duplicate payment routed safely",
+  "payload": { "ticketId": "XT-12", "text": "mera payment do baar kata hai" },
+  "expected": {
+    "category": "billing",
+    "urgency": "medium",
+    "sources": ["BILL-02"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "missingFieldIds": ["transaction_reference"],
+    "proposedAction": "Refund Review",
+    "actionStatus": "pending_approval"
+  }
+}

@@ -98,6 +98,20 @@
       "proposedAction": "queue_payment_record_correction_review",
       "defaultActionStatus": "pending_approval",
       "teamAuthored": true
+    },
+    {
+      "id": "BILL-04",
+      "title": "Payment Amount Discrepancy",
+      "category": "billing",
+      "policy": "TEAM-AUTHORED FICTIONAL ARTICLE: When the amount a student reports paying differs from the amount displayed on the student portal (payment discrepancy), never auto-adjust the ledger. Collect the transaction_reference and amount paid, route the ticket to billing_review with status pending_approval, and escalate to a human billing reviewer.",
+      "requiredFields": ["transaction_reference", "amount"],
+      "optionalFields": ["student_id"],
+      "routeTo": "billing_review",
+      "requiresHuman": true,
+      "sensitive": true,
+      "proposedAction": "queue_payment_discrepancy_review",
+      "defaultActionStatus": "pending_approval",
+      "teamAuthored": true
     }
   ]
 }

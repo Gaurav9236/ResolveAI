@@ -7,7 +7,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 5 * 60 * 1000; // 5 minutes
+
 const sessions = new Map();
+const loginAttempts = new Map(); // email -> { count, lockedUntil }
 
 function shouldPersist() {
   return String(process.env.PERSIST_STORE ?? "true").toLowerCase() !== "false";
@@ -90,6 +94,13 @@ const USERS = [
     role: "student",
     password: process.env.DEMO_STUDENT_PASSWORD || "Student@2026",
   }),
+  createUserRecord({
+    id: "USR-STU-02",
+    name: "Arjun Rao",
+    email: "student2@resolveai.edu",
+    role: "student",
+    password: process.env.DEMO_STUDENT_PASSWORD || "Student@2026",
+  }),
 ];
 
 function sanitizeUser(user) {
@@ -108,12 +119,47 @@ function verifyPassword(password, user) {
   return crypto.timingSafeEqual(computed, stored);
 }
 
+export function getLockoutStatus(email) {
+  const key = String(email || "").trim().toLowerCase();
+  const entry = loginAttempts.get(key);
+  if (!entry) return { locked: false, retryAfterSec: 0 };
+  if (entry.lockedUntil && Date.now() < entry.lockedUntil) {
+    return {
+      locked: true,
+      retryAfterSec: Math.ceil((entry.lockedUntil - Date.now()) / 1000),
+    };
+  }
+  if (entry.lockedUntil && Date.now() >= entry.lockedUntil) {
+    loginAttempts.delete(key);
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+export function resetLockouts() {
+  loginAttempts.clear();
+}
+
 export function loginUser(email, password) {
   const normalized = String(email || "").trim().toLowerCase();
+  const lock = getLockoutStatus(normalized);
+  if (lock.locked) {
+    return { locked: true, retryAfterSec: lock.retryAfterSec };
+  }
+
   const user = USERS.find((u) => u.email === normalized);
   if (!user || !verifyPassword(password || "", user)) {
+    const current = loginAttempts.get(normalized) || { count: 0, lockedUntil: 0 };
+    const nextCount = current.count + 1;
+    if (nextCount >= MAX_FAILED_ATTEMPTS) {
+      const lockedUntil = Date.now() + LOCKOUT_MS;
+      loginAttempts.set(normalized, { count: nextCount, lockedUntil });
+      return { locked: true, retryAfterSec: Math.ceil(LOCKOUT_MS / 1000) };
+    }
+    loginAttempts.set(normalized, { count: nextCount, lockedUntil: 0 });
     return null;
   }
+
+  loginAttempts.delete(normalized);
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = Date.now() + SESSION_TTL_MS;
   sessions.set(token, { userId: user.id, expiresAt });
@@ -155,4 +201,26 @@ export function logoutToken(authHeader) {
 
 export function listDemoAccountsInfo() {
   return USERS.map((u) => sanitizeUser(u));
+}
+
+/**
+ * Role-based authorization middleware.
+ * Returns 401 when unauthenticated, 403 when authenticated with insufficient role.
+ */
+export function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    const session = getSessionFromHeader(req.headers.authorization);
+    if (!session) {
+      return res.status(401).json({ error: "Authentication required." });
+    }
+    if (!allowedRoles.includes(session.user.role)) {
+      return res.status(403).json({
+        error: `Forbidden: requires role ${allowedRoles.join(" or ")}.`,
+        requiredRoles: allowedRoles,
+        currentRole: session.user.role,
+      });
+    }
+    req.auth = session;
+    return next();
+  };
 }

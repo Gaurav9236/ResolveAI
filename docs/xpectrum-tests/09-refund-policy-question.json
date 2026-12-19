@@ -1,0 +1,15 @@
+{
+  "id": "XT-09",
+  "description": "Informational refund policy question (no Refund Review opened)",
+  "payload": { "ticketId": "XT-09", "text": "What is your refund policy?" },
+  "expected": {
+    "category": "billing",
+    "urgency": "low",
+    "sources": ["BILL-02"],
+    "destinationQueue": "billing_review",
+    "needsHuman": false,
+    "missingFieldIds": [],
+    "proposedAction": null,
+    "actionStatus": "none"
+  }
+}

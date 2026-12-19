@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { UrgencyBadge, StatusBadge, QueueBadge } from "./Badges.jsx";
+import CountdownChip from "./CountdownChip.jsx";
 
 const STAGE_LABELS = {
   validate_input: "Ticket received",
@@ -25,6 +26,8 @@ const STAGE_LABELS = {
 };
 
 export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
+  const [queueTab, setQueueTab] = useState("pending"); // pending | escalated | open
+  const [within1hOnly, setWithin1hOnly] = useState(false);
   const [notes, setNotes] = useState({});
   const [errors, setErrors] = useState({});
   const [busyId, setBusyId] = useState(null);
@@ -34,9 +37,38 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
   const [auditFilter, setAuditFilter] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
 
-  const pendingItems = tickets.filter(
+  const safeTickets = (tickets || []).filter((t) => t && t.output && t.output.ticketId);
+  const pendingApprovalItems = safeTickets.filter(
     (t) => t.output.needsHuman === true && t.output.actionStatus === "pending_approval"
   );
+  const escalatedItems = safeTickets.filter(
+    (t) =>
+      t.output.needsHuman === true &&
+      !["approved", "rejected"].includes(t.output.actionStatus)
+  );
+  const openItems = safeTickets.filter(
+    (t) => !["approved", "rejected"].includes(t.output.actionStatus)
+  );
+
+  const baseItems =
+    queueTab === "pending"
+      ? pendingApprovalItems
+      : queueTab === "escalated"
+      ? escalatedItems
+      : openItems;
+
+  // Filter "Deadline within 1h" and sort by minutesToDeadline ascending (nulls last)
+  const pendingItems = baseItems
+    .filter((t) => {
+      if (!within1hOnly) return true;
+      const m = t.output.minutesToDeadline;
+      return typeof m === "number" && m <= 60;
+    })
+    .sort((a, b) => {
+      const ma = typeof a.output.minutesToDeadline === "number" ? a.output.minutesToDeadline : Infinity;
+      const mb = typeof b.output.minutesToDeadline === "number" ? b.output.minutesToDeadline : Infinity;
+      return ma - mb;
+    });
 
   async function loadAudit() {
     setLoadingAudit(true);
@@ -107,18 +139,44 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
 
       {/* Pending Human Review Tickets */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">Pending Human Review</h2>
+            <h2 className="text-base font-semibold">Review Queue</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Showing tickets where <span className="font-mono">needsHuman = true</span> and{" "}
-              <span className="font-mono">actionStatus = pending_approval</span>. Nothing reaches{" "}
-              <span className="font-mono">approved</span> without an explicit reviewer click.
+              Switch tabs to review approval-required tickets, escalated tickets, or any open student ticket.
             </p>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-            {pendingItems.length} pending
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <input
+                type="checkbox"
+                checked={within1hOnly}
+                onChange={(e) => setWithin1hOnly(e.target.checked)}
+                className="rounded border-zinc-300 text-rose-600 focus:ring-rose-500"
+              />
+              Deadline within 1h
+            </label>
+            <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-1 text-xs">
+            {[
+              { id: "pending", label: `Pending Approval (${pendingApprovalItems.length})` },
+              { id: "escalated", label: `Escalated (${escalatedItems.length})` },
+              { id: "open", label: `All Open (${openItems.length})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setQueueTab(tab.id)}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  queueTab === tab.id
+                    ? "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-sm"
+                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+            </div>
+          </div>
         </div>
 
         {pendingItems.length === 0 ? (
@@ -142,6 +200,7 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
                     <UrgencyBadge urgency={out.urgency} />
                     <StatusBadge status={out.actionStatus} />
                     <QueueBadge queue={out.destinationQueue} />
+                    <CountdownChip deadlineAt={out.deadlineAt} evidence={out.deadlineEvidence} />
                   </div>
                   <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                     Proposed: <span className="text-indigo-600 dark:text-indigo-400">{out.proposedAction || "Manual Review"}</span>

@@ -5,6 +5,8 @@
       "id": "transaction_reference",
       "label": "Transaction Reference",
       "question": "Could you please share the transaction reference ID shown on your payment receipt (e.g., TXN-2026-00123)?",
+      "questionHinglish": "Kripya apni payment receipt par dikhne wala transaction reference ID share karein (jaise TXN-2026-00123)?",
+      "questionHi": "कृपया अपनी पेमेंट रसीद पर दिखने वाला ट्रांज़ैक्शन रेफ़रेंस ID साझा करें (जैसे TXN-2026-00123)।",
       "type": "string",
       "sensitive": true,
       "example": "TXN-2026-00123",
@@ -14,6 +16,8 @@
       "id": "student_id",
       "label": "Student ID",
       "question": "Could you please provide your Student ID (e.g., STU-10482)?",
+      "questionHinglish": "Kripya apna Student ID batayein (jaise STU-10482)?",
+      "questionHi": "कृपया अपना स्टूडेंट ID बताएं (जैसे STU-10482)।",
       "type": "string",
       "sensitive": false,
       "example": "STU-10482",
@@ -23,6 +27,8 @@
       "id": "error_message",
       "label": "Error Message",
       "question": "What exact error message or code appears when you try to register?",
+      "questionHinglish": "Try karte waqt kaunsa exact error message ya code aa raha hai?",
+      "questionHi": "प्रयास करते समय कौन सा सटीक एरर संदेश या कोड दिखाई दे रहा है?",
       "type": "string",
       "sensitive": false,
       "example": "Hold active: prerequisite not met (ERR-REG-403)"
@@ -31,6 +37,8 @@
       "id": "registration_semester",
       "label": "Registration Semester",
       "question": "If helpful, which semester are you trying to register for (e.g., Spring 2027)?",
+      "questionHinglish": "Agar madadgar ho, aap kis semester ke liye register kar rahe hain (jaise Spring 2027)?",
+      "questionHi": "यदि सहायक हो, तो आप किस सेमेस्टर के लिए पंजीकरण कर रहे हैं (जैसे Spring 2027)?",
       "type": "string",
       "sensitive": false,
       "optional": true,
@@ -40,10 +48,22 @@
       "id": "application_reference",
       "label": "Scholarship Application Reference",
       "question": "Could you please share your scholarship application reference number (e.g., SCH-2026-0891)?",
+      "questionHinglish": "Kripya apna scholarship application reference number share karein (jaise SCH-2026-0891)?",
+      "questionHi": "कृपया अपना छात्रवृत्ति आवेदन रेफ़रेंस नंबर साझा करें (जैसे SCH-2026-0891)।",
       "type": "string",
       "sensitive": false,
       "example": "SCH-2026-0891",
       "pattern": "^[A-Za-z0-9\\-_]{5,40}$"
+    },
+    "amount": {
+      "id": "amount",
+      "label": "Payment Amount",
+      "question": "Could you please confirm the exact amount you paid (e.g., 5000)?",
+      "questionHinglish": "Kripya confirm karein ki aapne kitni exact rashi pay ki (jaise 5000)?",
+      "questionHi": "कृपया पुष्टि करें कि आपने ठीक कितनी राशि का भुगतान किया (जैसे 5000)।",
+      "type": "string",
+      "sensitive": false,
+      "example": "5000"
     }
   }
 }

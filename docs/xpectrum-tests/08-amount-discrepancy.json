@@ -1,0 +1,15 @@
+{
+  "id": "XT-08",
+  "description": "Payment amount discrepancy (BILL-04, team-authored fictional)",
+  "payload": { "ticketId": "XT-08", "text": "I paid 5000 but portal shows 3000" },
+  "expected": {
+    "category": "billing",
+    "urgency": "medium",
+    "sources": ["BILL-04"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "missingFieldIds": ["transaction_reference"],
+    "proposedAction": "Payment Discrepancy Review",
+    "actionStatus": "pending_approval"
+  }
+}

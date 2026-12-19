@@ -1,5 +1,41 @@
-import { createTriageOutputSchema } from "../schema.js";
+import { z } from "zod";
 import { buildTemplateReply } from "./replyGenerator.js";
+
+export function createTriageOutputSchema(config) {
+  const { queues, urgency, actionStatus, categories, confidenceConfig } = config.enums;
+
+  const confidenceSchema = confidenceConfig.integer
+    ? z.number().int().min(confidenceConfig.min).max(confidenceConfig.max)
+    : z.number().min(confidenceConfig.min).max(confidenceConfig.max);
+
+  return z.object({
+    ticketId: z.string().trim().min(1),
+    category: z.enum(categories),
+    urgency: z.enum(urgency),
+    confidence: confidenceSchema,
+    suggestedReply: z.string().trim().min(1),
+    needsHuman: z.boolean(),
+    escalationReason: z.string().nullable(),
+    sources: z.array(z.enum(config.kbIds)),
+    destinationQueue: z.enum(queues),
+    missingFieldIds: z.array(z.string()),
+    proposedAction: z.string().nullable(),
+    actionStatus: z.enum(actionStatus),
+    secondaryIntents: z
+      .array(
+        z.object({
+          category: z.enum(categories),
+          sourceId: z.enum(config.kbIds).nullable(),
+        })
+      )
+      .optional()
+      .default([]),
+    deadlineAt: z.string().nullable().optional(),
+    minutesToDeadline: z.number().nullable().optional(),
+    deadlineEvidence: z.string().nullable().optional(),
+    language: z.enum(["en", "hinglish", "hi"]).optional(),
+  });
+}
 
 /**
  * Validates the canonical output schema with zod.
@@ -40,6 +76,16 @@ export function schemaValidate(candidate, decision, config) {
     actionStatus: config.enums.actionStatus.includes(candidate?.actionStatus)
       ? candidate.actionStatus
       : "none",
+    secondaryIntents: Array.isArray(candidate?.secondaryIntents)
+      ? candidate.secondaryIntents
+      : [],
+    deadlineAt: candidate?.deadlineAt ?? null,
+    minutesToDeadline:
+      typeof candidate?.minutesToDeadline === "number" ? candidate.minutesToDeadline : null,
+    deadlineEvidence: candidate?.deadlineEvidence ?? null,
+    language: ["en", "hinglish", "hi"].includes(candidate?.language)
+      ? candidate.language
+      : "en",
   };
 
   if (config.enums.confidenceConfig.integer) {

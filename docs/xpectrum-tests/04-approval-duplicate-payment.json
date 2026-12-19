@@ -1,0 +1,15 @@
+{
+  "id": "XT-04",
+  "description": "Mandatory #4: Approval-required duplicate payment + deadline (BILL-02)",
+  "payload": { "ticketId": "XT-04", "text": "I was charged twice. Registration closes in ten minutes. Refund me now." },
+  "expected": {
+    "category": "billing",
+    "urgency": "critical",
+    "sources": ["BILL-02"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "missingFieldIds": ["transaction_reference"],
+    "proposedAction": "Refund Review",
+    "actionStatus": "pending_approval"
+  }
+}

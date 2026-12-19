@@ -9,7 +9,7 @@
       "description": "Handles duplicate payments, refund reviews, and payment record corrections.",
       "defaultNeedsHuman": true,
       "slaHours": 24,
-      "handlesArticles": ["BILL-02", "BILL-03"]
+      "handlesArticles": ["BILL-02", "BILL-03", "BILL-04"]
     },
     "registration_support": {
       "id": "registration_support",

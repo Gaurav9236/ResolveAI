@@ -23,15 +23,34 @@ function readJsonCached(filename) {
   return { data, changed: true };
 }
 
+export function resolveAcademicCalendar(calendarConfig, now = new Date()) {
+  const baseMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const events = calendarConfig?.events || [];
+  return events.map((ev) => {
+    const offsetMinutes = Number(ev.offsetMinutes) || 0;
+    return {
+      ...ev,
+      deadlineAt: new Date(baseMs + offsetMinutes * 60_000).toISOString(),
+      minutesToDeadline: offsetMinutes,
+    };
+  });
+}
+
 export function loadConfig() {
   const kbRes = readJsonCached("kb.json");
   const routingRes = readJsonCached("routing.json");
   const rfRes = readJsonCached("required-fields.json");
   const enumsRes = readJsonCached("enums.json");
   const statusRes = readJsonCached("system-status.json");
+  const calendarRes = readJsonCached("academic-calendar.json");
 
   const anyChanged =
-    kbRes.changed || routingRes.changed || rfRes.changed || enumsRes.changed || statusRes.changed;
+    kbRes.changed ||
+    routingRes.changed ||
+    rfRes.changed ||
+    enumsRes.changed ||
+    statusRes.changed ||
+    calendarRes.changed;
 
   if (!compiledConfigCache || anyChanged) {
     const kb = kbRes.data;
@@ -43,6 +62,7 @@ export function loadConfig() {
       requiredFields: rfRes.data,
       enums: enumsRes.data,
       systemStatus: statusRes.data,
+      academicCalendar: calendarRes.data,
     };
   }
 
@@ -53,12 +73,20 @@ export function getSystemStatus() {
   return readJsonCached("system-status.json").data;
 }
 
-export function updateSystemStatus({ portalOutage, statusMessage, severity, incidentId, affectedSystems }) {
+export function updateSystemStatus({
+  portalOutage,
+  statusMessage,
+  severity,
+  incidentId,
+  affectedSystems,
+  source = "manual",
+}) {
   const current = getSystemStatus();
   const nextOutage = typeof portalOutage === "boolean" ? portalOutage : current.portalOutage;
   const updated = {
     ...current,
     portalOutage: nextOutage,
+    source,
     severity: severity ?? (nextOutage ? "high" : "none"),
     incidentId: nextOutage ? (incidentId ?? current.incidentId ?? "INC-PORTAL-001") : null,
     statusMessage:
@@ -71,7 +99,22 @@ export function updateSystemStatus({ portalOutage, statusMessage, severity, inci
   };
 
   const fullPath = path.join(SHARED_CONFIG_DIR, "system-status.json");
-  fs.writeFileSync(fullPath, JSON.stringify(updated, null, 2) + "\n", "utf8");
+  const tmpPath = `${fullPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(updated, null, 2) + "\n", "utf8");
+  try {
+    fs.renameSync(tmpPath, fullPath);
+  } catch (err) {
+    // Windows NTFS can throw transient EPERM/EBUSY when another worker reads the file
+    if (err.code === "EPERM" || err.code === "EBUSY") {
+      try {
+        fs.writeFileSync(fullPath, JSON.stringify(updated, null, 2) + "\n", "utf8");
+      } finally {
+        try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+      }
+    } else {
+      throw err;
+    }
+  }
   // Invalidate cache entry immediately
   fileCache.delete("system-status.json");
   compiledConfigCache = null;

@@ -85,14 +85,19 @@ export default function CommandPalette({
     }
 
     for (const t of (tickets || []).slice(0, 12)) {
+      const tid = t.output?.ticketId || t.ticketId;
+      if (!tid) continue;
+      const queue = t.output?.destinationQueue || t.destinationLabel || t.status || "";
+      const category = t.output?.category || t.category || "";
+      const sub = t.audit?.sanitizedText || t.suggestedReply || "";
       list.push({
-        id: `tkt-${t.output.ticketId}`,
+        id: `tkt-${tid}`,
         group: "Tickets",
-        label: `${t.output.ticketId} · ${t.output.destinationQueue}`,
-        sub: t.audit?.sanitizedText,
+        label: `${tid}${queue ? ` · ${queue}` : ""}`,
+        sub,
         icon: Ticket,
-        keywords: `${t.output.ticketId} ${t.output.category} ${t.output.destinationQueue} ${t.audit?.sanitizedText || ""}`,
-        run: () => onOpenTicket(t.output.ticketId),
+        keywords: `${tid} ${category} ${queue} ${sub}`,
+        run: () => onOpenTicket(tid),
       });
     }
 

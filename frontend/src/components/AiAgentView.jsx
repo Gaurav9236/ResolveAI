@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Sparkles, Check, Copy, Loader2 } from "lucide-react";
+import DecisionWhyPanel from "./DecisionWhyPanel.jsx";
 
 const PIPELINE_STEPS = [
   { id: "validate_input", label: "Validate", desc: "Sanitize text, redact secrets & detect injection" },
@@ -131,7 +132,9 @@ export default function AiAgentView({ onCreateTicket }) {
       </div>
 
       {result && (
-        <div className="card p-5 space-y-4">
+        <div className="space-y-4">
+          <DecisionWhyPanel record={result} />
+          <div className="card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold">Structured Output JSON</h3>
@@ -153,6 +156,7 @@ export default function AiAgentView({ onCreateTicket }) {
           <pre className="rounded-lg bg-zinc-950 text-zinc-100 p-4 text-xs overflow-x-auto leading-relaxed">
             {JSON.stringify(result.output, null, 2)}
           </pre>
+          </div>
         </div>
       )}
     </div>

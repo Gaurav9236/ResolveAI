@@ -1,0 +1,14 @@
+{
+  "id": "XT-10",
+  "description": "Negation window: NOT charged twice does not trigger duplicate_payment",
+  "payload": { "ticketId": "XT-10", "text": "I was NOT charged twice, just checking my receipt" },
+  "expected": {
+    "category": "general",
+    "urgency": "medium",
+    "sources": [],
+    "destinationQueue": "general_review",
+    "needsHuman": true,
+    "missingFieldIds": [],
+    "actionStatus": "none"
+  }
+}

@@ -3,6 +3,11 @@ import { buildTemplateReply } from "./replyGenerator.js";
 const REQUEST_VERB_PATTERN =
   /\b(send|share|provide|give|enter|type|reply with|tell me|paste|submit)\b/i;
 
+export function filterValidSources(sourceIds, config) {
+  const valid = new Set(config.kbIds);
+  return [...new Set((sourceIds || []).filter((id) => valid.has(id)))];
+}
+
 /**
  * Post-processing guardrail scanning every suggestedReply.
  * Blocks forbidden action-completion claims and credential requests;
@@ -22,9 +27,14 @@ export function runGuardrail(draftReply, decision, config) {
     }
   }
 
-  if (REQUEST_VERB_PATTERN.test(text)) {
+  // Ignore safe security disclaimers like "never share your password or OTP"
+  const scrubbedForRequestCheck = text.replace(
+    /\b(?:never|do not|don't|please do not|please never)\s+(?:send|share|provide|give|enter|type|reply with|tell me|paste|submit)\b[^.!?]*/gi,
+    ""
+  );
+  if (REQUEST_VERB_PATTERN.test(scrubbedForRequestCheck)) {
     for (const term of forbiddenRequestTerms) {
-      if (lower.includes(term.toLowerCase())) {
+      if (scrubbedForRequestCheck.toLowerCase().includes(term.toLowerCase())) {
         violations.push(`forbidden_credential_request:${term}`);
       }
     }

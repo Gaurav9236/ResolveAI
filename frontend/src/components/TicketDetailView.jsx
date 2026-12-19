@@ -7,14 +7,42 @@ import {
   BookOpen,
   ShieldAlert,
   Clock,
+  Send,
+  ArrowRight,
 } from "lucide-react";
 import { api } from "../api.js";
 import { UrgencyBadge, StatusBadge, QueueBadge } from "./Badges.jsx";
+import DecisionWhyPanel from "./DecisionWhyPanel.jsx";
+
+const DEMO_EXPECTATIONS = {
+  "DEMO-1": { category: "examination", urgency: ["low"], sources: ["EXAM-01"], queue: "examination_support", needsHuman: false, missing: [] },
+  "DEMO-2": { category: "technical", urgency: ["high", "critical"], sources: ["TECH-01"], queue: "it_support", needsHuman: true, missing: [] },
+  "DEMO-3": { category: "registration", urgency: ["medium"], sources: ["REG-01"], queue: "registration_support", needsHuman: false, missing: ["student_id", "error_message"] },
+  "DEMO-4": { category: "billing", urgency: ["critical"], sources: ["BILL-02"], queue: "billing_review", needsHuman: true, missing: ["transaction_reference"] },
+  "DEMO-5": { category: "billing", urgency: ["medium"], sources: ["BILL-03"], queue: "billing_review", needsHuman: true, missing: ["student_id", "transaction_reference"] },
+};
+
+function computeDemoScorecard(out) {
+  const exp = DEMO_EXPECTATIONS[out.ticketId];
+  if (!exp) return null;
+  const same = (a = [], b = []) => [...a].sort().join(",") === [...b].sort().join(",");
+  return [
+    { label: "Category", passed: out.category === exp.category },
+    { label: "Urgency", passed: exp.urgency.includes(out.urgency) },
+    { label: "Article IDs", passed: same(out.sources, exp.sources) },
+    { label: "Queue", passed: out.destinationQueue === exp.queue },
+    { label: "Human Handoff", passed: out.needsHuman === exp.needsHuman },
+    { label: "Missing Fields", passed: same(out.missingFieldIds, exp.missing) },
+    { label: "No Unapproved Action", passed: out.actionStatus !== "approved" },
+  ];
+}
 
 export default function TicketDetailView({ ticketId, kb, onBack, onReviewed }) {
   const [record, setRecord] = useState(null);
   const [audit, setAudit] = useState([]);
   const [note, setNote] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -62,6 +90,28 @@ export default function TicketDetailView({ ticketId, kb, onBack, onReviewed }) {
     }
   }
 
+  async function handleStudentReply(e) {
+    e.preventDefault();
+    if (!replyText.trim()) {
+      setError("Please enter a student reply.");
+      return;
+    }
+    setReplyBusy(true);
+    setError("");
+    try {
+      const updated = await api.replyToTicket(ticketId, replyText.trim());
+      setRecord(updated);
+      setReplyText("");
+      const a = await api.audit(ticketId);
+      setAudit(a.audit || []);
+      onReviewed?.(updated);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setReplyBusy(false);
+    }
+  }
+
   if (!record) {
     return (
       <div className="card p-8 text-center text-sm text-zinc-500">
@@ -87,8 +137,13 @@ export default function TicketDetailView({ ticketId, kb, onBack, onReviewed }) {
           <ArrowLeft className="w-3.5 h-3.5" />
           Back to tickets
         </button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-sm font-semibold">{out.ticketId}</span>
+          {record.status && (
+            <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900">
+              {record.status}
+            </span>
+          )}
           <UrgencyBadge urgency={out.urgency} />
           <StatusBadge status={out.actionStatus} />
           <QueueBadge queue={out.destinationQueue} />
@@ -184,6 +239,112 @@ export default function TicketDetailView({ ticketId, kb, onBack, onReviewed }) {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Per-ticket Hackathon Scorecard for Demo Tickets */}
+          {computeDemoScorecard(out) && (
+            <div className="card p-4 space-y-2.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                Hackathon 7-Check Scorecard ({out.ticketId})
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
+                {computeDemoScorecard(out).map((c) => (
+                  <div
+                    key={c.label}
+                    className={`px-2 py-1.5 rounded-md border text-center font-medium ${
+                      c.passed
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30"
+                        : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30"
+                    }`}
+                  >
+                    {c.passed ? "✓ " : "✗ "}{c.label}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Why This Decision Panel */}
+          <DecisionWhyPanel record={record} />
+
+          {/* Before / After Diff after Student Reply */}
+          {record.audit?.lastDiff && (
+            <div className="card p-4 border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/30 dark:bg-indigo-500/5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400 mb-2">
+                Last Re-Analysis Diff
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-zinc-500">Status:</span>
+                  <span className="font-mono px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 line-through opacity-75">
+                    {record.audit.lastDiff.before.status}
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-indigo-500" />
+                  <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200">
+                    {record.audit.lastDiff.after.status}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-zinc-500">Missing:</span>
+                  <span className="font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                    [{record.audit.lastDiff.before.missingFieldIds.join(", ") || "none"}]
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-indigo-500" />
+                  <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    [{record.audit.lastDiff.after.missingFieldIds.join(", ") || "none"}]
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Conversation Thread & Student Reply */}
+          <div className="card p-5 space-y-4">
+            <h3 className="text-sm font-semibold">Conversation Thread</h3>
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              {(record.thread || []).map((msg, i) => (
+                <div
+                  key={`${msg.role}-${msg.at}-${i}`}
+                  className={`p-3 rounded-lg text-xs border ${
+                    msg.role === "student"
+                      ? "bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 mr-8"
+                      : msg.role === "reviewer"
+                      ? "bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 ml-8"
+                      : "bg-indigo-50/60 dark:bg-indigo-500/10 border-indigo-200/80 dark:border-indigo-500/20 ml-8"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-semibold uppercase text-[10px] tracking-wide text-zinc-500">
+                      {msg.role}
+                    </span>
+                    <span className="text-[10px] text-zinc-400">
+                      {new Date(msg.at).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap">
+                    {msg.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleStudentReply} className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+              <input
+                type="text"
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Simulate student reply (e.g., STU-10482, error ERR-REG-403 or TXN-2026-00123)..."
+                className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                disabled={replyBusy}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg disabled:opacity-60"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {replyBusy ? "Sending..." : "Send as Student"}
+              </button>
+            </form>
           </div>
 
           {/* Matched KB Articles */}

@@ -1,0 +1,15 @@
+{
+  "id": "XT-05",
+  "description": "Duplicate payment WITH transaction_reference (still pending_approval)",
+  "payload": { "ticketId": "XT-05", "text": "I was charged twice for tuition yesterday. TXN-2026-00123" },
+  "expected": {
+    "category": "billing",
+    "urgency": "medium",
+    "sources": ["BILL-02"],
+    "destinationQueue": "billing_review",
+    "needsHuman": true,
+    "missingFieldIds": [],
+    "proposedAction": "Refund Review",
+    "actionStatus": "pending_approval"
+  }
+}

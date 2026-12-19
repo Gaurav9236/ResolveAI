@@ -1,0 +1,14 @@
+{
+  "id": "XT-03",
+  "description": "Mandatory #3: Incomplete registration ticket (REG-01)",
+  "payload": { "ticketId": "XT-03", "text": "My registration is not working." },
+  "expected": {
+    "category": "registration",
+    "urgency": "medium",
+    "sources": ["REG-01"],
+    "destinationQueue": "registration_support",
+    "needsHuman": false,
+    "missingFieldIds": ["student_id", "error_message"],
+    "actionStatus": "none"
+  }
+}

@@ -8,7 +8,9 @@
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/dev.mjs",
     "test": "npm --prefix backend test",
-    "test:self": "node -e \"import('./backend/src/selfTestRunner.js').then(async m=>{const r=await m.runSelfTests({forceFallback:true});console.log(r.passed+'/'+r.total,'passed');process.exit(r.failed?1:0);})\"",
+    "test:self": "node -e \"import('./backend/src/selfTestRunner.js').then(async m=>{const r=await m.runSelfTests({forceFallback:true});console.log(r.passed+'/'+r.total,'passed | rubric:',r.rubricScore+'/'+r.rubricMaxScore);console.log(JSON.stringify(r.sevenCheckTotals));for(const c of r.results){if(!c.passed)console.log('FAIL:',c.id,c.explanation);}process.exit(r.failed?1:0);})\"",
+    "test:all": "npm test && npm run test:self && npm run build",
+    "xpectrum:expected": "node scripts/xpectrum-expected.mjs",
     "build": "npm --prefix frontend run build"
   }
 }

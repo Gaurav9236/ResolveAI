@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { computeTicketStatus } from "./pipeline/lifecycle.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,17 +57,76 @@ function persistIfEnabled() {
   atomicWriteJson(auditFile, auditLogs);
 }
 
-export function listTickets({ queue, needsHuman } = {}) {
+export function listTickets({ queue, needsHuman, ownerId } = {}) {
   return [...tickets]
     .filter((t) => {
+      if (ownerId !== undefined && t.ownerId !== ownerId) return false;
       if (queue && t.output.destinationQueue !== queue) return false;
       if (needsHuman === true && !t.output.needsHuman) return false;
       if (needsHuman === false && t.output.needsHuman) return false;
       return true;
     })
     .sort((a, b) =>
-      String(b.audit?.createdAt || "").localeCompare(String(a.audit?.createdAt || ""))
+      String(b.audit?.updatedAt || b.audit?.createdAt || "").localeCompare(
+        String(a.audit?.updatedAt || a.audit?.createdAt || "")
+      )
     );
+}
+
+/**
+ * Trimmed student-safe serializer: NEVER leaks internal audit details,
+ * injection flags, guardrail violations, decisionTrace, confidence, or private staff meta.
+ * Preserves conversation thread (including reviewer responses) and plain-language status.
+ */
+export function toStudentView(record, config) {
+  const out = record.output || {};
+  const rf = config?.requiredFields?.fields || {};
+  const queueLabel =
+    config?.routing?.queues?.[out.destinationQueue]?.label || out.destinationQueue;
+
+  let statusLabel = "Received";
+  if (record.status === "approved") {
+    statusLabel = "Approved (simulated only — no real payment or account was changed).";
+  } else if (record.status === "rejected") {
+    statusLabel = "Closed — reviewer declined this request. See reviewer message below.";
+  } else if (record.status === "waiting_for_information") {
+    statusLabel = "Waiting for your information — please reply with the details below.";
+  } else if (record.status === "pending_human_review") {
+    statusLabel = `Sent to ${queueLabel}, a reviewer will check this. No refund or change has been executed yet.`;
+  } else if (record.status === "escalated") {
+    statusLabel = `Escalated to ${queueLabel} — a support specialist will follow up.`;
+  } else if (record.status === "ai_resolved") {
+    statusLabel = "Answered — see reply below.";
+  }
+
+  const missingFields = (out.missingFieldIds || []).map((id) => ({
+    id,
+    label: rf[id]?.label || id,
+    question: rf[id]?.question || `Please provide ${id}.`,
+  }));
+
+  return {
+    ticketId: out.ticketId,
+    status: record.status || "new",
+    statusLabel,
+    category: out.category,
+    destinationLabel: queueLabel,
+    suggestedReply: out.suggestedReply,
+    missingFieldIds: out.missingFieldIds || [],
+    missingFields,
+    actionStatus: out.actionStatus,
+    createdAt: record.audit?.createdAt || null,
+    updatedAt: record.audit?.updatedAt || record.audit?.reviewedAt || record.audit?.createdAt || null,
+    timeSensitive: Boolean(out.deadlineAt),
+    deadlineMessage: out.deadlineAt
+      ? "This looks time-sensitive, we flagged it as urgent."
+      : null,
+    thread: (record.thread || []).map((m) => ({
+      role: m.role,
+      text: m.text,
+      at: m.at,
+    })),
+  };
 }
 
 export function getTicket(ticketId) {
@@ -120,6 +180,16 @@ export function applyReview(ticketId, decision, reviewerNote = "") {
     reviewerNote: String(reviewerNote || "").trim() || null,
     reviewedAt: new Date().toISOString(),
   };
+  record.status = computeTicketStatus(record.output);
+  record.audit.lifecycleStatus = record.status;
+  record.thread = Array.isArray(record.thread) ? record.thread : [];
+  if (reviewEntry.reviewerNote) {
+    record.thread.push({
+      role: "reviewer",
+      text: reviewEntry.reviewerNote,
+      at: reviewEntry.reviewedAt,
+    });
+  }
   record.audit.reviews = Array.isArray(record.audit.reviews) ? record.audit.reviews : [];
   record.audit.reviews.push(reviewEntry);
   record.audit.reviewedAt = reviewEntry.reviewedAt;

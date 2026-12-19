@@ -1,14 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import {
-  LayoutDashboard,
-  Ticket,
-  Sparkles,
-  BookOpen,
-  UserCheck,
-  BarChart3,
-  GitBranch,
-  FlaskConical,
-  Settings,
   Search,
   Bell,
   Sun,
@@ -18,32 +9,45 @@ import {
   LogOut,
   CheckCircle2,
   AlertCircle,
+  RefreshCw,
+  PlusCircle,
 } from "lucide-react";
 import { api, getStoredToken, setStoredToken } from "./api.js";
+import { getNavForRole, getDefaultPageForRole, canAccessPage } from "./roleNav.js";
 import LoginView from "./components/LoginView.jsx";
-import CommandPalette from "./components/CommandPalette.jsx";
-import OverviewView from "./components/OverviewView.jsx";
-import TicketsView from "./components/TicketsView.jsx";
-import TicketDetailView from "./components/TicketDetailView.jsx";
-import AiAgentView from "./components/AiAgentView.jsx";
-import KbView from "./components/KbView.jsx";
-import ReviewQueueView from "./components/ReviewQueueView.jsx";
-import AnalyticsPageView from "./components/AnalyticsPageView.jsx";
-import WorkflowView from "./components/WorkflowView.jsx";
-import TestsView from "./components/TestsView.jsx";
-import SettingsView from "./components/SettingsView.jsx";
 
-const NAV_ITEMS = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "tickets", label: "Tickets", icon: Ticket },
-  { id: "agent", label: "AI Agent", icon: Sparkles },
-  { id: "kb", label: "Knowledge Base", icon: BookOpen },
-  { id: "review", label: "Review Queue", icon: UserCheck },
-  { id: "analytics", label: "Analytics", icon: BarChart3 },
-  { id: "workflow", label: "Workflow", icon: GitBranch },
-  { id: "tests", label: "Tests", icon: FlaskConical },
-  { id: "settings", label: "Settings", icon: Settings },
-];
+const CommandPalette = lazy(() => import("./components/CommandPalette.jsx"));
+const GuidedDemoModal = lazy(() => import("./components/GuidedDemoModal.jsx"));
+const StudentHomeView = lazy(() => import("./components/StudentHomeView.jsx"));
+const RaiseTicketView = lazy(() => import("./components/RaiseTicketView.jsx"));
+const MyTicketsView = lazy(() => import("./components/MyTicketsView.jsx"));
+const StudentTicketDetailView = lazy(() => import("./components/StudentTicketDetailView.jsx"));
+const FlipFactView = lazy(() => import("./components/FlipFactView.jsx"));
+const OverviewView = lazy(() => import("./components/OverviewView.jsx"));
+const TicketsView = lazy(() => import("./components/TicketsView.jsx"));
+const TicketDetailView = lazy(() => import("./components/TicketDetailView.jsx"));
+const AiAgentView = lazy(() => import("./components/AiAgentView.jsx"));
+const KbView = lazy(() => import("./components/KbView.jsx"));
+const ReviewQueueView = lazy(() => import("./components/ReviewQueueView.jsx"));
+const AnalyticsPageView = lazy(() => import("./components/AnalyticsPageView.jsx"));
+const WorkflowView = lazy(() => import("./components/WorkflowView.jsx"));
+const SafetyArenaView = lazy(() => import("./components/SafetyArenaView.jsx"));
+const TestsView = lazy(() => import("./components/TestsView.jsx"));
+const SettingsView = lazy(() => import("./components/SettingsView.jsx"));
+
+function PageSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse" role="status" aria-label="Loading page">
+      <div className="h-24 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+      </div>
+      <span className="sr-only">Loading content...</span>
+    </div>
+  );
+}
 
 function getInitials(name = "") {
   return (
@@ -73,6 +77,7 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [guidedOpen, setGuidedOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
   const [toast, setToast] = useState(null);
 
@@ -92,6 +97,7 @@ export default function App() {
   const [kb, setKb] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [systemStatus, setSystemStatus] = useState(null);
+  const [activeIncident, setActiveIncident] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [demos, setDemos] = useState([]);
   const [apiError, setApiError] = useState("");
@@ -123,7 +129,10 @@ export default function App() {
       }
       try {
         const res = await api.me();
-        if (active) setUser(res.user);
+        if (active) {
+          setUser(res.user);
+          setPage(getDefaultPageForRole(res.user.role));
+        }
       } catch {
         setStoredToken("");
         if (active) setUser(null);
@@ -137,22 +146,31 @@ export default function App() {
     };
   }, []);
 
-  async function refreshAll() {
+  async function refreshAll(activeUser = user) {
+    if (!activeUser) return;
+    const isStaff = ["reviewer", "admin"].includes(activeUser.role);
     try {
-      const [h, k, a, s, t, d] = await Promise.all([
+      const basePromises = [
         api.health(),
         api.kb(),
-        api.analytics(),
         api.systemStatus(),
         api.listTickets(),
-        api.listDemos(),
-      ]);
+        api.listIncidents(),
+      ];
+      const staffPromises = isStaff ? [api.analytics(), api.listDemos()] : [];
+      const [h, k, s, t, inc, a, d] = await Promise.all([...basePromises, ...staffPromises]);
       setHealth(h);
       setKb(k);
-      setAnalytics(a);
       setSystemStatus(s);
       setTickets(t.tickets || []);
-      setDemos(d.cases || []);
+      setActiveIncident(inc?.activeIncident || null);
+      if (isStaff) {
+        setAnalytics(a);
+        setDemos(d.cases || []);
+      } else {
+        setAnalytics(null);
+        setDemos([]);
+      }
       setApiError("");
     } catch (err) {
       setApiError(
@@ -169,9 +187,14 @@ export default function App() {
 
   async function handleLogin(email, password) {
     const res = await api.login(email, password);
+    // Clear previous user's state BEFORE rendering new role's view (prevents studentView -> staff crash)
+    setTickets([]);
+    setAnalytics(null);
+    setDemos([]);
+    setSelectedTicketId(null);
     setStoredToken(res.token);
     setUser(res.user);
-    setPage("overview");
+    setPage(getDefaultPageForRole(res.user.role));
     showToast(`Welcome back, ${res.user.name}.`);
   }
 
@@ -183,6 +206,9 @@ export default function App() {
     }
     setStoredToken("");
     setUser(null);
+    setTickets([]);
+    setAnalytics(null);
+    setDemos([]);
     setProfileOpen(false);
     setNotifOpen(false);
     setSelectedTicketId(null);
@@ -193,8 +219,17 @@ export default function App() {
   async function handleCreateTicket(payload) {
     const created = await api.createTicket(payload);
     await refreshAll();
-    showToast(`Ticket ${created.output.ticketId} analyzed.`);
+    const tid = created?.studentView?.ticketId || created?.output?.ticketId;
+    if (tid) showToast(`Ticket ${tid} submitted.`);
     return created;
+  }
+
+  async function handleStudentSubmit(text) {
+    const res = await api.createTicket({ text });
+    await refreshAll();
+    const sv = res.studentView || res;
+    if (sv?.ticketId) showToast(`Ticket ${sv.ticketId} submitted.`);
+    return sv;
   }
 
   async function handleRunDemo(caseId) {
@@ -226,6 +261,24 @@ export default function App() {
     );
   }
 
+  async function handleToggleFallback(nextFallback) {
+    await api.setFallbackMode(nextFallback);
+    await refreshAll();
+    showToast(nextFallback ? "Force fallback mode ON." : "Auto mode restored (Groq/Fallback).");
+  }
+
+  async function handlePostIncidentUpdate(id, message) {
+    await api.postIncidentUpdate(id, message);
+    await refreshAll();
+    showToast(`Simulated update posted to linked tickets (${id}).`);
+  }
+
+  async function handleResolveIncident(id, note) {
+    await api.resolveIncident(id, note);
+    await refreshAll();
+    showToast(`Incident ${id} resolved; portal restored.`);
+  }
+
   async function handleResetStore() {
     await api.resetStore();
     setSelectedTicketId(null);
@@ -235,7 +288,7 @@ export default function App() {
 
   function openTicket(ticketId) {
     setSelectedTicketId(ticketId);
-    setPage("ticket_detail");
+    setPage(user?.role === "student" ? "student_ticket_detail" : "ticket_detail");
     setNotifOpen(false);
     setProfileOpen(false);
     setMobileNavOpen(false);
@@ -243,7 +296,9 @@ export default function App() {
 
   function navigate(nextPage) {
     setPage(nextPage);
-    if (nextPage !== "ticket_detail") setSelectedTicketId(null);
+    if (nextPage !== "ticket_detail" && nextPage !== "student_ticket_detail") {
+      setSelectedTicketId(null);
+    }
     setNotifOpen(false);
     setProfileOpen(false);
     setMobileNavOpen(false);
@@ -275,9 +330,13 @@ export default function App() {
     );
   }
 
-  const pendingApprovals = tickets.filter(
-    (t) => t.output.needsHuman && t.output.actionStatus === "pending_approval"
-  );
+  const isStudent = user.role === "student";
+  const navItems = getNavForRole(user.role);
+  const pendingApprovals = isStudent
+    ? []
+    : tickets.filter(
+        (t) => t.output?.needsHuman && t.output?.actionStatus === "pending_approval"
+      );
   const todayLabel = new Date().toLocaleDateString(undefined, {
     weekday: "short",
     month: "short",
@@ -285,15 +344,19 @@ export default function App() {
   });
 
   const activeNavLabel =
-    page === "ticket_detail"
+    page === "ticket_detail" || page === "student_ticket_detail"
       ? `Ticket ${selectedTicketId}`
-      : NAV_ITEMS.find((n) => n.id === page)?.label || "Overview";
+      : navItems.find((n) => n.id === page)?.label || (isStudent ? "Home" : "Overview");
 
   return (
-    <div className="min-h-screen flex bg-[#FAFAFA] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100">
+    <div className="min-h-screen flex bg-[#F3F4F6] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-900 dark:border-zinc-200">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-900 dark:border-zinc-200"
+        >
           {toast.type === "error" ? (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
@@ -311,53 +374,56 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Slim Icon-Rail Sidebar (desktop) / Full Drawer (mobile) */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-60 shrink-0 bg-white dark:bg-zinc-950 border-r border-zinc-200/80 dark:border-zinc-800 flex flex-col transition-transform ${
+        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-60 lg:w-[76px] shrink-0 bg-white dark:bg-zinc-950 border-r border-zinc-200/70 dark:border-zinc-800 flex flex-col items-stretch lg:items-center py-4 transition-transform ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        <div className="h-14 px-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shadow-sm shadow-indigo-500/20">
-              R
-            </div>
-            <div>
-              <div className="text-sm font-semibold tracking-tight leading-none">ResolveAI</div>
-              <div className="text-[10px] text-zinc-400 mt-0.5">Student Support Desk</div>
-            </div>
-          </div>
+        <div className="px-4 lg:px-0 flex items-center justify-between lg:justify-center w-full mb-5">
           <button
             type="button"
-            className="lg:hidden text-zinc-400 hover:text-zinc-600"
+            onClick={() => navigate(getDefaultPageForRole(user.role))}
+            title="ResolveAI Home"
+            aria-label="ResolveAI Home"
+            className="w-10 h-10 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold text-sm flex items-center justify-center shadow-sm hover:scale-105 transition-transform"
+          >
+            R
+          </button>
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="lg:hidden text-zinc-400 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
             onClick={() => setMobileNavOpen(false)}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <nav className="flex-1 p-2.5 space-y-0.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+        <nav className="flex-1 px-2.5 lg:px-0 space-y-1.5 overflow-y-auto w-full lg:flex lg:flex-col lg:items-center">
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active =
-              page === item.id || (page === "ticket_detail" && item.id === "tickets");
+              page === item.id ||
+              (page === "ticket_detail" && item.id === "tickets") ||
+              (page === "student_ticket_detail" && item.id === "my_tickets");
             return (
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
+                aria-label={item.label}
                 onClick={() => navigate(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] font-medium transition-all ${
+                className={`relative w-full lg:w-11 lg:h-11 flex items-center lg:justify-center gap-2.5 px-3 lg:px-0 py-2.5 lg:py-0 rounded-xl text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   active
-                    ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 shadow-[inset_0_0_0_1px_rgba(79,70,229,0.12)]"
-                    : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    ? "bg-[#1D4ED8] text-white shadow-md shadow-blue-600/25"
+                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="w-4 h-4" />
-                  {item.label}
-                </span>
+                <Icon className="w-[18px] h-[18px] shrink-0" />
+                <span className="lg:hidden">{item.label}</span>
                 {item.id === "review" && pendingApprovals.length > 0 && (
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                  <span className="lg:absolute lg:-top-1 lg:-right-1 ml-auto lg:ml-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-900">
                     {pendingApprovals.length}
                   </span>
                 )}
@@ -366,80 +432,124 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-2.5">
-          <div className="text-[11px] text-zinc-500 flex items-center justify-between px-1">
-            <span className="flex items-center gap-1.5">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  systemStatus?.portalOutage ? "bg-rose-500 animate-pulse" : "bg-emerald-500"
-                }`}
-              />
+        <div className="px-3 lg:px-0 pt-3 mt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex flex-col items-stretch lg:items-center gap-2 w-full">
+          <div
+            title={systemStatus?.portalOutage ? "Portal Outage" : "Portal Normal"}
+            className="flex items-center justify-center lg:justify-center gap-1.5 text-[11px] text-zinc-500"
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                systemStatus?.portalOutage ? "bg-rose-500 animate-pulse" : "bg-emerald-500"
+              }`}
+            />
+            <span className="lg:hidden">
               {systemStatus?.portalOutage ? "Portal Outage" : "Portal Normal"}
-            </span>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900">
-              {health?.groqConfigured ? "Groq" : "Fallback"}
             </span>
           </div>
 
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg py-1.5 border border-zinc-200/80 dark:border-zinc-800 transition-colors"
+            title="Sign out"
+            aria-label="Sign out"
+            className="w-full lg:w-10 lg:h-10 flex items-center justify-center gap-2 text-xs font-medium text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl py-2 lg:py-0 border border-zinc-200/80 dark:border-zinc-800 transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign out
+            <LogOut className="w-4 h-4" />
+            <span className="lg:hidden">Sign out</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top bar */}
-        <header className="sticky top-0 z-20 h-14 bg-white/85 dark:bg-zinc-950/85 backdrop-blur border-b border-zinc-200/80 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between gap-4">
+        {/* Clean Top Header with Centered Pill Tabs */}
+        <header className="sticky top-0 z-20 h-16 bg-white/90 dark:bg-zinc-950/90 backdrop-blur border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              className="lg:hidden text-zinc-500"
+              aria-label="Open navigation menu"
+              className="lg:hidden text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
               onClick={() => setMobileNavOpen(true)}
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-sm font-semibold truncate">{activeNavLabel}</h1>
+            <h1 className="text-sm font-semibold truncate lg:hidden">{activeNavLabel}</h1>
+          </div>
+
+          {/* Centered Quick Pill Tabs (desktop) */}
+          <div className="hidden lg:inline-flex items-center gap-1 bg-zinc-100/90 dark:bg-zinc-900 p-1 rounded-2xl border border-zinc-200/60 dark:border-zinc-800">
+            {(isStudent
+              ? navItems
+              : navItems.filter((n) => ["overview", "agent", "review", "safety"].includes(n.id))
+            ).map((tab) => {
+              const active =
+                page === tab.id ||
+                (page === "ticket_detail" && tab.id === "overview") ||
+                (page === "student_ticket_detail" && tab.id === "my_tickets");
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => navigate(tab.id)}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-medium transition-all ${
+                    active
+                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm"
+                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-400 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
-              title="Open Command Palette (Ctrl+K)"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Quick jump...</span>
-              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700">
-                ⌘K
-              </kbd>
-            </button>
+            {isStudent ? (
+              <button
+                type="button"
+                onClick={() => navigate("raise")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                Raise a Ticket
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCmdOpen(true)}
+                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-400 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                title="Open Command Palette (Ctrl+K)"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Quick jump...</span>
+                <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
 
             <span className="hidden md:inline text-xs text-zinc-400">{todayLabel}</span>
 
             <button
               type="button"
+              aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
               onClick={() => setDark((d) => !d)}
-              className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               title="Toggle light/dark theme"
             >
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            {!isStudent && (
             <div className="relative">
               <button
                 type="button"
+                aria-label={`Notifications (${pendingApprovals.length} pending approvals)`}
                 onClick={() => {
                   setNotifOpen((o) => !o);
                   setProfileOpen(false);
                 }}
-                className="relative p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="relative p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 title="Pending approvals"
               >
                 <Bell className="w-4 h-4" />
@@ -472,6 +582,7 @@ export default function App() {
                 </div>
               )}
             </div>
+            )}
 
             <div className="relative pl-2 border-l border-zinc-200 dark:border-zinc-800">
               <button
@@ -520,77 +631,160 @@ export default function App() {
           className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 animate-fade-in"
         >
           {apiError && (
-            <div className="mb-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 px-4 py-3 text-xs">
-              {apiError}
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 px-4 py-3 text-xs"
+            >
+              <span>{apiError}</span>
+              <button
+                type="button"
+                onClick={() => refreshAll()}
+                className="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-md bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-500/40 hover:bg-rose-100/50"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry
+              </button>
             </div>
           )}
 
-          {page === "overview" && (
-            <OverviewView
-              analytics={analytics}
-              tickets={tickets}
-              demos={demos}
-              onRunDemo={handleRunDemo}
-              onOpenTicket={openTicket}
-              onNavigate={navigate}
-            />
+          <Suspense fallback={<PageSkeleton />}>
+
+          {!canAccessPage(page, user.role) ? (
+            <div className="card p-10 text-center space-y-2 max-w-md mx-auto mt-10">
+              <div className="text-3xl font-bold text-rose-600">403</div>
+              <h2 className="text-base font-semibold">Access Restricted</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Your current role (<span className="font-mono font-semibold">{user.role}</span>) does not have permission to view this page.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate(getDefaultPageForRole(user.role))}
+                className="mt-3 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg"
+              >
+                Return to {isStudent ? "Home" : "Overview"}
+              </button>
+            </div>
+          ) : (
+            <>
+              {page === "home" && isStudent && (
+                <StudentHomeView
+                  user={user}
+                  tickets={tickets}
+                  portalOutage={Boolean(systemStatus?.portalOutage)}
+                  activeIncident={activeIncident}
+                  onRaiseTicket={() => navigate("raise")}
+                  onViewAll={() => navigate("my_tickets")}
+                  onOpenTicket={openTicket}
+                />
+              )}
+              {page === "raise" && isStudent && (
+                <RaiseTicketView
+                  onSubmitTicket={handleStudentSubmit}
+                  onOpenTicket={openTicket}
+                />
+              )}
+              {page === "my_tickets" && isStudent && (
+                <MyTicketsView
+                  tickets={tickets}
+                  onOpenTicket={openTicket}
+                  onRaiseTicket={() => navigate("raise")}
+                />
+              )}
+              {page === "student_ticket_detail" && isStudent && selectedTicketId && (
+                <StudentTicketDetailView
+                  ticketId={selectedTicketId}
+                  onBack={() => navigate("my_tickets")}
+                  onUpdated={refreshAll}
+                />
+              )}
+              {page === "overview" && !isStudent && (
+                <OverviewView
+                  analytics={analytics}
+                  tickets={tickets}
+                  demos={demos}
+                  activeIncident={activeIncident}
+                  onPostIncidentUpdate={handlePostIncidentUpdate}
+                  onResolveIncident={handleResolveIncident}
+                  onRunDemo={handleRunDemo}
+                  onOpenTicket={openTicket}
+                  onNavigate={navigate}
+                  onStartGuidedDemo={() => setGuidedOpen(true)}
+                />
+              )}
+              {page === "flip" && <FlipFactView />}
+              {page === "tickets" && (
+                <TicketsView
+                  tickets={tickets}
+                  kb={kb}
+                  globalSearch={globalSearch}
+                  onCreateTicket={handleCreateTicket}
+                  onOpenTicket={openTicket}
+                />
+              )}
+              {page === "ticket_detail" && selectedTicketId && (
+                <TicketDetailView
+                  ticketId={selectedTicketId}
+                  kb={kb}
+                  onBack={() => navigate("tickets")}
+                  onReviewed={refreshAll}
+                />
+              )}
+              {page === "agent" && <AiAgentView onCreateTicket={handleCreateTicket} />}
+              {page === "kb" && <KbView kb={kb} />}
+              {page === "review" && (
+                <ReviewQueueView
+                  tickets={tickets}
+                  onReview={handleReview}
+                  onOpenTicket={openTicket}
+                />
+              )}
+              {page === "analytics" && <AnalyticsPageView analytics={analytics} />}
+              {page === "workflow" && <WorkflowView kb={kb} />}
+              {page === "safety" && <SafetyArenaView />}
+              {page === "tests" && <TestsView />}
+              {page === "settings" && (
+                <SettingsView
+                  health={health}
+                  systemStatus={systemStatus}
+                  dark={dark}
+                  onToggleTheme={() => setDark((d) => !d)}
+                  onToggleOutage={handleToggleOutage}
+                  onToggleFallback={user.role === "admin" ? handleToggleFallback : null}
+                  onResetStore={user.role === "admin" ? handleResetStore : null}
+                />
+              )}
+            </>
           )}
-          {page === "tickets" && (
-            <TicketsView
-              tickets={tickets}
-              kb={kb}
-              globalSearch={globalSearch}
-              onCreateTicket={handleCreateTicket}
-              onOpenTicket={openTicket}
-            />
-          )}
-          {page === "ticket_detail" && selectedTicketId && (
-            <TicketDetailView
-              ticketId={selectedTicketId}
-              kb={kb}
-              onBack={() => navigate("tickets")}
-              onReviewed={refreshAll}
-            />
-          )}
-          {page === "agent" && <AiAgentView onCreateTicket={handleCreateTicket} />}
-          {page === "kb" && <KbView kb={kb} />}
-          {page === "review" && (
-            <ReviewQueueView
-              tickets={tickets}
-              onReview={handleReview}
-              onOpenTicket={openTicket}
-            />
-          )}
-          {page === "analytics" && <AnalyticsPageView analytics={analytics} />}
-          {page === "workflow" && <WorkflowView kb={kb} />}
-          {page === "tests" && <TestsView />}
-          {page === "settings" && (
-            <SettingsView
-              health={health}
-              systemStatus={systemStatus}
-              dark={dark}
-              onToggleTheme={() => setDark((d) => !d)}
-              onToggleOutage={handleToggleOutage}
-              onResetStore={handleResetStore}
-            />
-          )}
+          </Suspense>
         </main>
       </div>
 
-      <CommandPalette
-        open={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        tickets={tickets}
-        demos={demos}
-        dark={dark}
-        portalOutage={Boolean(systemStatus?.portalOutage)}
-        onNavigate={navigate}
-        onOpenTicket={openTicket}
-        onRunDemo={handleRunDemo}
-        onToggleTheme={() => setDark((d) => !d)}
-        onToggleOutage={handleToggleOutage}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={null}>
+        {!isStudent && (
+          <>
+            <CommandPalette
+              open={cmdOpen}
+              onClose={() => setCmdOpen(false)}
+              tickets={tickets}
+              demos={demos}
+              dark={dark}
+              portalOutage={Boolean(systemStatus?.portalOutage)}
+              onNavigate={navigate}
+              onOpenTicket={openTicket}
+              onRunDemo={handleRunDemo}
+              onToggleTheme={() => setDark((d) => !d)}
+              onToggleOutage={handleToggleOutage}
+              onLogout={handleLogout}
+            />
+            <GuidedDemoModal
+              open={guidedOpen}
+              onClose={() => setGuidedOpen(false)}
+              onRunDemo={handleRunDemo}
+              onOpenTicket={openTicket}
+            />
+          </>
+        )}
+      </Suspense>
     </div>
   );
 }

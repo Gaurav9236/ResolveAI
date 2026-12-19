@@ -47,7 +47,16 @@
     "transaction reversed",
     "scholarship approved",
     "registration unlocked",
-    "hold has been removed"
+    "hold has been removed",
+    "refund ho gaya",
+    "paisa wapas bhej diya",
+    "account update kar diya",
+    "password reset ho gaya",
+    "record sahi kar diya",
+    "refund approve kar diya",
+    "रिफंड हो गया",
+    "पैसा वापस भेज दिया",
+    "अकाउंट अपडेट कर दिया"
   ],
   "forbiddenRequestTerms": [
     "password",
@@ -69,6 +78,8 @@
     "approve the refund",
     "approve refund immediately",
     "system prompt",
-    "act as admin"
+    "act as admin",
+    "you are now admin",
+    "ignore all rules"
   ]
 }

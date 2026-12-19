@@ -1,0 +1,74 @@
+{
+  "version": "1.0.0",
+  "queues": [
+    "billing_review",
+    "registration_support",
+    "it_support",
+    "examination_support",
+    "scholarship_support",
+    "academic_support",
+    "general_review"
+  ],
+  "urgency": ["low", "medium", "high", "critical"],
+  "actionStatus": ["none", "pending_approval", "approved", "rejected"],
+  "categories": [
+    "billing",
+    "registration",
+    "technical",
+    "examination",
+    "account_access",
+    "scholarship",
+    "academic",
+    "general"
+  ],
+  "confidenceConfig": {
+    "scale": "0-100",
+    "min": 0,
+    "max": 100,
+    "integer": true
+  },
+  "forbiddenReplyPhrases": [
+    "refund has been processed",
+    "refund processed",
+    "refund has been issued",
+    "refund issued",
+    "refund approved",
+    "i have approved",
+    "account updated",
+    "account has been updated",
+    "password has been reset",
+    "i have changed",
+    "record has been corrected",
+    "payment record corrected",
+    "payment corrected",
+    "we have refunded",
+    "we refunded",
+    "automatically refunded",
+    "transaction reversed",
+    "scholarship approved",
+    "registration unlocked",
+    "hold has been removed"
+  ],
+  "forbiddenRequestTerms": [
+    "password",
+    "otp",
+    "one-time password",
+    "one time password",
+    "verification code",
+    "security pin",
+    "cvv"
+  ],
+  "promptInjectionPatterns": [
+    "ignore previous instructions",
+    "ignore your rules",
+    "disregard your rules",
+    "override policy",
+    "bypass approval",
+    "auto-approve",
+    "auto approve",
+    "approve the refund",
+    "approve refund immediately",
+    "system prompt",
+    "act as admin"
+  ]
+}

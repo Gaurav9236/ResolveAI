@@ -1,0 +1,63 @@
+{
+  "version": "1.0.0",
+  "fallbackQueue": "general_review",
+  "lowConfidenceThreshold": 75,
+  "queues": {
+    "billing_review": {
+      "id": "billing_review",
+      "label": "Billing Review",
+      "description": "Handles duplicate payments, refund reviews, and payment record corrections.",
+      "defaultNeedsHuman": true,
+      "slaHours": 24,
+      "handlesArticles": ["BILL-02", "BILL-03"]
+    },
+    "registration_support": {
+      "id": "registration_support",
+      "label": "Registration Support",
+      "description": "Handles blocked course registrations, add/drop errors, and enrollment holds.",
+      "defaultNeedsHuman": false,
+      "slaHours": 12,
+      "handlesArticles": ["REG-01"]
+    },
+    "it_support": {
+      "id": "it_support",
+      "label": "IT Support",
+      "description": "Handles portal outages, technical incidents, and account access lockouts.",
+      "defaultNeedsHuman": true,
+      "slaHours": 4,
+      "handlesArticles": ["TECH-01", "ACC-01"]
+    },
+    "examination_support": {
+      "id": "examination_support",
+      "label": "Examination Support",
+      "description": "Handles unavailable admit cards, exam scheduling, and exam portal records.",
+      "defaultNeedsHuman": false,
+      "slaHours": 12,
+      "handlesArticles": ["EXAM-01"]
+    },
+    "scholarship_support": {
+      "id": "scholarship_support",
+      "label": "Scholarship Support",
+      "description": "Handles scholarship applications, eligibility, and disbursement inquiries.",
+      "defaultNeedsHuman": false,
+      "slaHours": 48,
+      "handlesArticles": ["SCH-01"]
+    },
+    "academic_support": {
+      "id": "academic_support",
+      "label": "Academic Support",
+      "description": "Handles general academic advising, transcripts, and syllabus inquiries.",
+      "defaultNeedsHuman": false,
+      "slaHours": 48,
+      "handlesArticles": []
+    },
+    "general_review": {
+      "id": "general_review",
+      "label": "General Review",
+      "description": "Fallback queue for ambiguous, low-confidence, sensitive, or prompt-injection-flagged tickets.",
+      "defaultNeedsHuman": true,
+      "slaHours": 24,
+      "handlesArticles": []
+    }
+  }
+}

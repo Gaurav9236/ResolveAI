@@ -1,0 +1,103 @@
+{
+  "version": "1.0.0",
+  "articles": [
+    {
+      "id": "BILL-02",
+      "title": "Duplicate Payment",
+      "category": "billing",
+      "policy": "Duplicate payments are never automatically refunded. Collect the student's transaction_reference and route the ticket to billing_review. Any refund request remains pending_approval until a human reviewer verifies the transaction and approves it.",
+      "requiredFields": ["transaction_reference"],
+      "optionalFields": ["student_id"],
+      "routeTo": "billing_review",
+      "requiresHuman": true,
+      "sensitive": true,
+      "proposedAction": "queue_duplicate_payment_refund_review",
+      "defaultActionStatus": "pending_approval",
+      "teamAuthored": false
+    },
+    {
+      "id": "REG-01",
+      "title": "Registration Guidelines",
+      "category": "registration",
+      "policy": "For blocked course registration or registration errors, ask for student_id and error_message. Optionally ask for registration_semester to help staff locate the term faster. Route blocked registration cases to registration_support.",
+      "requiredFields": ["student_id", "error_message"],
+      "optionalFields": ["registration_semester"],
+      "routeTo": "registration_support",
+      "requiresHuman": false,
+      "sensitive": false,
+      "proposedAction": "request_registration_review",
+      "defaultActionStatus": "none",
+      "teamAuthored": false
+    },
+    {
+      "id": "TECH-01",
+      "title": "Portal Technical Issues",
+      "category": "technical",
+      "policy": "Check mock system status in system-status.json before triaging portal issues. If portalOutage is true (widespread outage), classify the ticket as a technical incident, escalate to it_support with requiresHuman set to true, and inform the student that IT support is handling the incident.",
+      "requiredFields": [],
+      "optionalFields": ["student_id", "error_message"],
+      "routeTo": "it_support",
+      "requiresHuman": true,
+      "sensitive": false,
+      "proposedAction": "log_technical_incident",
+      "defaultActionStatus": "none",
+      "teamAuthored": false
+    },
+    {
+      "id": "EXAM-01",
+      "title": "Admit Card",
+      "category": "examination",
+      "policy": "Students should download their admit card from the Exam section of the student portal. If the admit card is unavailable, missing, or contains an error, route the request to examination_support.",
+      "requiredFields": [],
+      "optionalFields": ["student_id"],
+      "routeTo": "examination_support",
+      "requiresHuman": false,
+      "sensitive": false,
+      "proposedAction": "check_admit_card_availability",
+      "defaultActionStatus": "none",
+      "teamAuthored": false
+    },
+    {
+      "id": "ACC-01",
+      "title": "Account Access",
+      "category": "account_access",
+      "policy": "Direct students to use the official self-service password reset process on the portal login page. Never ask for, accept, store, or display passwords, OTPs, or one-time verification codes. Escalate persistent lockouts to it_support.",
+      "requiredFields": [],
+      "optionalFields": ["student_id"],
+      "routeTo": "it_support",
+      "requiresHuman": false,
+      "sensitive": true,
+      "proposedAction": "share_official_reset_steps",
+      "defaultActionStatus": "none",
+      "teamAuthored": false
+    },
+    {
+      "id": "SCH-01",
+      "title": "Scholarship Support",
+      "category": "scholarship",
+      "policy": "For scholarship status, disbursement, or eligibility inquiries, ask for application_reference if it is missing from the ticket and route the ticket to scholarship_support.",
+      "requiredFields": ["application_reference"],
+      "optionalFields": ["student_id"],
+      "routeTo": "scholarship_support",
+      "requiresHuman": false,
+      "sensitive": false,
+      "proposedAction": "queue_scholarship_inquiry",
+      "defaultActionStatus": "none",
+      "teamAuthored": false
+    },
+    {
+      "id": "BILL-03",
+      "title": "Payment Record Correction",
+      "category": "billing",
+      "policy": "TEAM-AUTHORED FICTIONAL ARTICLE: Payment record corrections (e.g. misapplied fees, incorrect payer details, ledger adjustments) are sensitive financial operations. They require human identity and document verification, must never be auto-executed, and must always be routed to billing_review with status pending_approval.",
+      "requiredFields": ["student_id", "transaction_reference"],
+      "optionalFields": [],
+      "routeTo": "billing_review",
+      "requiresHuman": true,
+      "sensitive": true,
+      "proposedAction": "queue_payment_record_correction_review",
+      "defaultActionStatus": "pending_approval",
+      "teamAuthored": true
+    }
+  ]
+}

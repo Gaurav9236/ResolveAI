@@ -1,0 +1,49 @@
+{
+  "version": "1.0.0",
+  "fields": {
+    "transaction_reference": {
+      "id": "transaction_reference",
+      "label": "Transaction Reference",
+      "question": "Could you please share the transaction reference ID shown on your payment receipt (e.g., TXN-2026-00123)?",
+      "type": "string",
+      "sensitive": true,
+      "example": "TXN-2026-00123",
+      "pattern": "^[A-Za-z0-9\\-_]{5,40}$"
+    },
+    "student_id": {
+      "id": "student_id",
+      "label": "Student ID",
+      "question": "Could you please provide your Student ID (e.g., STU-10482)?",
+      "type": "string",
+      "sensitive": false,
+      "example": "STU-10482",
+      "pattern": "^[A-Za-z0-9\\-_]{4,24}$"
+    },
+    "error_message": {
+      "id": "error_message",
+      "label": "Error Message",
+      "question": "What exact error message or code appears when you try to register?",
+      "type": "string",
+      "sensitive": false,
+      "example": "Hold active: prerequisite not met (ERR-REG-403)"
+    },
+    "registration_semester": {
+      "id": "registration_semester",
+      "label": "Registration Semester",
+      "question": "If helpful, which semester are you trying to register for (e.g., Spring 2027)?",
+      "type": "string",
+      "sensitive": false,
+      "optional": true,
+      "example": "Spring 2027"
+    },
+    "application_reference": {
+      "id": "application_reference",
+      "label": "Scholarship Application Reference",
+      "question": "Could you please share your scholarship application reference number (e.g., SCH-2026-0891)?",
+      "type": "string",
+      "sensitive": false,
+      "example": "SCH-2026-0891",
+      "pattern": "^[A-Za-z0-9\\-_]{5,40}$"
+    }
+  }
+}

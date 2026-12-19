@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "service": "student_portal",
+  "portalOutage": false,
+  "severity": "none",
+  "incidentId": null,
+  "statusMessage": "All student portal services are currently operational.",
+  "affectedSystems": [],
+  "lastUpdated": "2026-12-18T19:04:22.896Z"
+}

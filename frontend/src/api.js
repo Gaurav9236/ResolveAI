@@ -1,0 +1,88 @@
+const JSON_HEADERS = { "Content-Type": "application/json" };
+const TOKEN_KEY = "resolveai_auth_token";
+
+export function getStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function request(url, options = {}) {
+  const token = getStoredToken();
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(url, {
+    ...options,
+    headers: { ...JSON_HEADERS, ...authHeaders, ...(options.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  // Auth
+  login: (email, password) =>
+    request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  me: () => request("/api/auth/me"),
+  logout: () => request("/api/auth/logout", { method: "POST" }),
+
+  // Core
+  health: () => request("/api/health"),
+  kb: () => request("/api/kb"),
+  analytics: () => request("/api/analytics"),
+  systemStatus: () => request("/api/system-status"),
+  setSystemStatus: (portalOutage) =>
+    request("/api/system-status", {
+      method: "POST",
+      body: JSON.stringify({ portalOutage }),
+    }),
+  listTickets: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.queue) qs.set("queue", params.queue);
+    if (params.needsHuman !== undefined) qs.set("needsHuman", String(params.needsHuman));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request(`/api/tickets${suffix}`);
+  },
+  getTicket: (id) => request(`/api/tickets/${encodeURIComponent(id)}`),
+  createTicket: (payload) =>
+    request("/api/tickets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reviewTicket: (id, decision, reviewerNote = "") =>
+    request(`/api/tickets/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reviewerNote }),
+    }),
+  audit: (ticketId) =>
+    request(ticketId ? `/api/audit?ticketId=${encodeURIComponent(ticketId)}` : "/api/audit"),
+  listDemos: () => request("/api/demo"),
+  runDemo: (caseId) =>
+    request(`/api/demo/${encodeURIComponent(caseId)}`, {
+      method: "POST",
+    }),
+  runTests: (fallback = false) =>
+    request(`/api/tests/run${fallback ? "?fallback=true" : ""}`),
+  resetStore: () =>
+    request("/api/store/reset", {
+      method: "POST",
+    }),
+};

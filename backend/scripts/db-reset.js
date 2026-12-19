@@ -1,10 +1,5 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
+import "../src/env.js";
 import { initStore, resetStore, closeStore, getStoreMode } from "../src/store.js";
-
-const __scriptDir = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__scriptDir, "../.env") });
 
 const force = process.argv.includes("--force");
 const isProd = process.env.NODE_ENV === "production";

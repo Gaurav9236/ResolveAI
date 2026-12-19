@@ -1,11 +1,6 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
+import "../src/env.js";
 import mongoose from "mongoose";
 import { maskMongoUri, extractMongoHost } from "../src/db/storeFactory.js";
-
-const __scriptDir = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__scriptDir, "../.env") });
 
 const uri = String(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017").trim();
 const dbName = String(process.env.MONGODB_DB || "resolveai").trim();

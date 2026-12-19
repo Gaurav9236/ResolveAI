@@ -435,9 +435,21 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
       return {
         mode: label,
         persisted: persist,
+        connected: true,
+        dbName: persist ? path.basename(f.dir) : label,
         ticketsCount: tickets.length,
         auditCount: auditLogs.length,
         reviewsCount: reviews.length,
+        collections: {
+          tickets: tickets.length,
+          audit: auditLogs.length,
+          reviews: reviews.length,
+          users: users.length,
+          sessions: sessions.size,
+          incidents: incidents.length,
+          systemstatus: 1,
+          counters: 2,
+        },
         ticketsFile: persist ? f.ticketsFile : null,
         auditFile: persist ? f.auditFile : null,
       };

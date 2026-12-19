@@ -135,16 +135,26 @@ export default function SettingsView({
         </div>
         <div className="flex justify-between">
           <span className="text-zinc-500">Saved Tickets</span>
-          <span className="font-mono font-medium">{health?.store?.ticketsCount ?? 0}</span>
+          <span className="font-mono font-medium">
+            {health?.collections?.tickets ?? health?.storeDetails?.ticketsCount ?? health?.store?.ticketsCount ?? 0}
+          </span>
         </div>
         <div className="flex justify-between">
           <span className="text-zinc-500">Saved Audit Events</span>
-          <span className="font-mono font-medium">{health?.store?.auditCount ?? 0}</span>
+          <span className="font-mono font-medium">
+            {health?.collections?.audit ?? health?.storeDetails?.auditCount ?? health?.store?.auditCount ?? 0}
+          </span>
         </div>
         <div className="flex justify-between">
           <span className="text-zinc-500">Store Mode</span>
-          <span className="font-mono font-medium">{health?.storeMode || "json_file"}</span>
+          <span className="font-mono font-medium">{health?.storeMode || (typeof health?.store === "string" ? health.store : "memory")}</span>
         </div>
+        {health?.dbName && (
+          <div className="flex justify-between">
+            <span className="text-zinc-500">Database</span>
+            <span className="font-mono font-medium">{health.dbName}</span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-zinc-500">Groq Configured</span>
           <span className="font-mono font-medium">{String(Boolean(health?.groqConfigured))}</span>

@@ -1,11 +1,6 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
+import "../src/env.js";
 import { initStore, closeStore, getStoreMode } from "../src/store.js";
 import { seedDemoDataIfEmpty } from "../src/seed.js";
-
-const __scriptDir = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__scriptDir, "../.env") });
 
 async function main() {
   await initStore();

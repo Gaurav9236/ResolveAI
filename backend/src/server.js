@@ -1,13 +1,8 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
+import "./env.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-
-const __serverDir = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__serverDir, "../.env") });
 import { loadConfig, getSystemStatus, updateSystemStatus } from "./config.js";
 import { runPipeline } from "./pipeline/runPipeline.js";
 import { createAuditEntry } from "./pipeline/auditLog.js";
@@ -175,10 +170,15 @@ export function createApp() {
       const config = loadConfig();
       const storeInfo = await getStoreInfo();
       const storeStatus = await getActiveStore().getSystemStatus().catch(() => getSystemStatus());
+      const activeMode = getStoreMode();
       res.json({
         ok: true,
-        store: storeInfo,
-        storeMode: getStoreMode(),
+        store: activeMode,
+        dbName: storeInfo.dbName || null,
+        connected: Boolean(isStoreHealthy()),
+        collections: storeInfo.collections || {},
+        storeDetails: storeInfo,
+        storeMode: activeMode,
         storeHealthy: isStoreHealthy(),
         groqConfigured: Boolean(process.env.GROQ_API_KEY?.trim()),
         groqModel: process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",

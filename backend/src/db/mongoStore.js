@@ -93,17 +93,21 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const serverInfo = await conn.db.admin().serverInfo().catch(() => null);
       const serverVersion = serverInfo?.version || "unknown";
 
-      // Ensure indexes (including unique ticketId/email and session TTL) exist
-      await Promise.all([
-        models.Ticket.init(),
-        models.Audit.init(),
-        models.Review.init(),
-        models.User.init(),
-        models.Session.init(),
-        models.Incident.init(),
-        models.SystemStatus.init(),
-        models.Counter.init(),
-      ]);
+      // Eagerly create collections and indexes so the database appears immediately in Compass
+      const modelList = [
+        models.Ticket,
+        models.Audit,
+        models.Review,
+        models.User,
+        models.Session,
+        models.Incident,
+        models.SystemStatus,
+        models.Counter,
+      ];
+      for (const M of modelList) {
+        await M.createCollection().catch(() => {});
+        await M.init();
+      }
 
       // Seed ticket counter at 1000 only if absent so first ticket is TKT-1001
       await models.Counter.updateOne(
@@ -153,7 +157,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const doc = await models.Counter.findOneAndUpdate(
         { _id: "ticket" },
         { $inc: { seq: 1 } },
-        { new: true }
+        { returnDocument: "after" }
       ).lean();
       return `TKT-${doc.seq}`;
     },
@@ -163,7 +167,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const doc = await models.Counter.findOneAndUpdate(
         { _id: "incident" },
         { $inc: { seq: 1 } },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: "after" }
       ).lean();
       return `INC-AUTO-${String(doc.seq).padStart(3, "0")}`;
     },
@@ -202,7 +206,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const saved = await models.Ticket.findOneAndUpdate(
         { ticketId: fields.ticketId },
         { $set: fields },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: "after" }
       ).lean();
 
       if (auditEntries.length > 0) {
@@ -325,7 +329,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       }
 
       const updated = await models.Ticket.findOneAndUpdate(filter, updateOps, {
-        new: true,
+        returnDocument: "after",
       }).lean();
 
       if (!updated) {
@@ -422,7 +426,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const saved = await models.Incident.findOneAndUpdate(
         { id: incident.id },
         { $set: incident },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: "after" }
       ).lean();
       return saved;
     },
@@ -455,7 +459,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
             lastUpdated: new Date().toISOString(),
           },
         },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: "after" }
       ).lean();
       const { _id, ...rest } = updated;
       return rest;
@@ -570,24 +574,50 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
           mode: "mongo",
           persisted: true,
           connected: false,
+          dbName: dbName || "resolveai",
           ticketsCount: 0,
           auditCount: 0,
           reviewsCount: 0,
+          collections: {},
         };
       }
-      const [ticketsCount, auditCount, reviewsCount] = await Promise.all([
+      const [
+        ticketsCount,
+        auditCount,
+        reviewsCount,
+        usersCount,
+        sessionsCount,
+        incidentsCount,
+        systemStatusCount,
+        countersCount,
+      ] = await Promise.all([
         models.Ticket.countDocuments(),
         models.Audit.countDocuments(),
         models.Review.countDocuments(),
+        models.User.countDocuments(),
+        models.Session.countDocuments(),
+        models.Incident.countDocuments(),
+        models.SystemStatus.countDocuments(),
+        models.Counter.countDocuments(),
       ]);
       return {
         mode: "mongo",
         persisted: true,
         connected: true,
-        dbName: dbName || "resolveai",
+        dbName: conn.db.databaseName || dbName || "resolveai",
         ticketsCount,
         auditCount,
         reviewsCount,
+        collections: {
+          tickets: ticketsCount,
+          audit: auditCount,
+          reviews: reviewsCount,
+          users: usersCount,
+          sessions: sessionsCount,
+          incidents: incidentsCount,
+          systemstatus: systemStatusCount,
+          counters: countersCount,
+        },
       };
     },
   };

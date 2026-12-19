@@ -6,25 +6,57 @@
   body {
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
-    background-color: #f3f4f6;
+    background-color: #efeff1;
+    color: #18181b;
   }
   .dark body {
-    background-color: #09090b;
+    background-color: #0d0d0f;
+    color: #f4f4f5;
   }
 }
 
 .card {
-  @apply bg-white dark:bg-zinc-900/90 border border-zinc-200/75 dark:border-zinc-800 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-all;
+  @apply bg-white dark:bg-[#17171a] border border-zinc-200/70 dark:border-zinc-800/90 rounded-[22px] shadow-[0_2px_10px_rgba(24,24,27,0.03)] transition-all duration-200;
 }
 
 .card:hover {
-  @apply border-zinc-300/80 dark:border-zinc-700/80;
+  @apply border-zinc-300/90 dark:border-zinc-700/90 shadow-[0_6px_20px_rgba(24,24,27,0.05)];
+}
+
+.hero-charcoal {
+  background: linear-gradient(135deg, #25262a 0%, #16171a 55%, #1d1e22 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-charcoal::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.055) 48%,
+    rgba(255, 255, 255, 0.02) 56%,
+    transparent 68%
+  );
+  pointer-events: none;
+}
+
+.bar-stripe-dark {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.035),
+    rgba(255, 255, 255, 0.035) 6px,
+    transparent 6px,
+    transparent 12px
+  );
 }
 
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -32,8 +64,36 @@
   }
 }
 
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes pulseRing {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
 .animate-fade-in {
-  animation: fadeInUp 0.22s ease-out;
+  animation: fadeInUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-float {
+  animation: floatSlow 4.5s ease-in-out infinite;
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 2.6s ease-in-out infinite;
 }
 
 /* Subtle custom scrollbars */

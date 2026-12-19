@@ -12,10 +12,10 @@ await new Promise((resolve) => server.once("listening", resolve));
 const { port } = server.address();
 const BASE = `http://127.0.0.1:${port}`;
 
-const studentToken = loginUser("student@resolveai.edu", "Student@2026").token;
-const student2Token = loginUser("student2@resolveai.edu", "Student@2026").token;
-const reviewerToken = loginUser("reviewer@resolveai.edu", "Resolve@2026").token;
-const adminToken = loginUser("admin@resolveai.edu", "Admin@2026").token;
+const studentToken = (await loginUser("student@resolveai.edu", "Student@2026")).token;
+const student2Token = (await loginUser("student2@resolveai.edu", "Student@2026")).token;
+const reviewerToken = (await loginUser("reviewer@resolveai.edu", "Resolve@2026")).token;
+const adminToken = (await loginUser("admin@resolveai.edu", "Admin@2026")).token;
 
 test.after(() => {
   server.close();
@@ -215,16 +215,16 @@ test("Input hardening: invalid ticketId param, non-string text, control chars st
   assert.ok(!ctrl.json.audit.sanitizedText.includes("\x07"));
 });
 
-test("Login lockout after 5 failed attempts for 5 minutes", () => {
+test("Login lockout after 5 failed attempts for 5 minutes", async () => {
   resetLockouts();
   for (let i = 0; i < 4; i++) {
-    assert.equal(loginUser("student@resolveai.edu", "wrongpass"), null);
+    assert.equal(await loginUser("student@resolveai.edu", "wrongpass"), null);
   }
-  const fifth = loginUser("student@resolveai.edu", "wrongpass");
+  const fifth = await loginUser("student@resolveai.edu", "wrongpass");
   assert.equal(fifth?.locked, true);
   assert.ok(fifth.retryAfterSec > 0);
   // Even valid password is blocked while locked
-  const duringLock = loginUser("student@resolveai.edu", "Student@2026");
+  const duringLock = await loginUser("student@resolveai.edu", "Student@2026");
   assert.equal(duringLock?.locked, true);
   resetLockouts();
 });

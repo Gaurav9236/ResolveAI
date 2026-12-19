@@ -10,7 +10,7 @@ const server = app.listen(0);
 await new Promise((resolve) => server.once("listening", resolve));
 const { port } = server.address();
 const BASE = `http://127.0.0.1:${port}`;
-const adminToken = loginUser("admin@resolveai.edu", "Admin@2026").token;
+const adminToken = (await loginUser("admin@resolveai.edu", "Admin@2026")).token;
 
 test.after(() => {
   server.close();

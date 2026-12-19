@@ -1,72 +1,31 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
   Bar,
   XAxis,
+  YAxis,
   Tooltip,
   Cell,
 } from "recharts";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
   Play,
-  Zap,
   RefreshCw,
-  HelpCircle,
-  Bug,
+  TrendingUp,
+  Zap,
   CreditCard,
-  GraduationCap,
+  Bug,
   FileText,
-  MoreHorizontal,
+  GraduationCap,
+  HelpCircle,
 } from "lucide-react";
 
-function SemiGauge({ percent = 0, centerValue, centerLabel, subLabel }) {
-  const clamped = Math.max(0, Math.min(100, percent));
-  const r = 74;
-  const cx = 100;
-  const cy = 92;
-  const circumference = Math.PI * r;
-  const dashOffset = circumference * (1 - clamped / 100);
-
-  return (
-    <div className="relative w-full max-w-[220px] mx-auto">
-      <svg viewBox="0 0 200 108" className="w-full overflow-visible" aria-hidden="true">
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="12"
-          strokeLinecap="round"
-          className="text-zinc-200/80 dark:text-zinc-800"
-        />
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke="#1D4ED8"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          style={{ transition: "stroke-dashoffset 0.7s ease-out" }}
-        />
-      </svg>
-      <div className="absolute inset-x-0 bottom-0 text-center leading-tight">
-        {subLabel && (
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            {subLabel}
-          </div>
-        )}
-        <div className="text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 tabular-nums mt-0.5">
-          {centerValue}
-        </div>
-        {centerLabel && (
-          <div className="text-[11px] text-zinc-400 mt-0.5">{centerLabel}</div>
-        )}
-      </div>
-    </div>
-  );
-}
+const TIMEFRAMES = ["Day", "Week", "Month", "Year"];
 
 const CAT_ICON = {
   billing: CreditCard,
@@ -76,6 +35,43 @@ const CAT_ICON = {
   registration: FileText,
   account_access: HelpCircle,
 };
+
+function RingProgress({ percent = 0 }) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - clamped / 100);
+  return (
+    <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+      <svg viewBox="0 0 60 60" className="w-16 h-16 -rotate-90" aria-hidden="true">
+        <circle
+          cx="30"
+          cy="30"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          className="text-zinc-200 dark:text-zinc-800"
+        />
+        <circle
+          cx="30"
+          cy="30"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          className="text-[#787A82] dark:text-zinc-300 transition-all duration-700"
+        />
+      </svg>
+      <span className="absolute text-xs font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">
+        {clamped}%
+      </span>
+    </div>
+  );
+}
 
 export default function OverviewView({
   analytics,
@@ -87,13 +83,48 @@ export default function OverviewView({
   onRunDemo,
   onOpenTicket,
   onNavigate,
-  onStartGuidedDemo,
 }) {
   const safeTickets = (tickets || []).filter((t) => t && t.output && t.output.ticketId);
+  const [timeframe, setTimeframe] = useState("Month");
   const [runningDemoId, setRunningDemoId] = useState(null);
   const [runningAll, setRunningAll] = useState(false);
   const [incidentMsg, setIncidentMsg] = useState("");
   const [incidentBusy, setIncidentBusy] = useState(false);
+
+  // Interactive 5-day calendar strip centered on today
+  const [dayOffset, setDayOffset] = useState(0);
+  const [selectedDayIdx, setSelectedDayIdx] = useState(2);
+
+  const calendarDays = useMemo(() => {
+    const base = new Date();
+    base.setDate(base.getDate() + dayOffset);
+    const items = [];
+    for (let i = -2; i <= 2; i += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      items.push({
+        label: d.toLocaleDateString(undefined, { weekday: "short" }),
+        date: d.getDate(),
+        full: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+        iso: d.toISOString().slice(0, 10),
+      });
+    }
+    return items;
+  }, [dayOffset]);
+
+  const monthHeading = calendarDays[2]?.full || "December 2026";
+  const selectedIso = calendarDays[selectedDayIdx]?.iso;
+
+  const filteredTickets = useMemo(() => {
+    if (timeframe === "Year" || timeframe === "Month") return safeTickets;
+    const now = Date.now();
+    const cutoff =
+      timeframe === "Day" ? now - 24 * 60 * 60 * 1000 : now - 7 * 24 * 60 * 60 * 1000;
+    return safeTickets.filter((t) => {
+      const ts = t.createdAt ? new Date(t.createdAt).getTime() : now;
+      return ts >= cutoff;
+    });
+  }, [safeTickets, timeframe]);
 
   const openedMinAgo = activeIncident?.opened_at
     ? Math.max(0, Math.floor((Date.now() - new Date(activeIncident.opened_at).getTime()) / 60_000))
@@ -142,21 +173,18 @@ export default function OverviewView({
     }
   }
 
-  // Real metrics derived strictly from backend /api/analytics & /api/tickets
+  // Real metrics derived strictly from /api/analytics & /api/tickets
   const total = analytics?.totalTickets ?? safeTickets.length;
-  const lowCount = analytics?.byUrgency?.low ?? 0;
-  const medCount = analytics?.byUrgency?.medium ?? 0;
-  const highCritCount = (analytics?.byUrgency?.high ?? 0) + (analytics?.byUrgency?.critical ?? 0);
   const automated = analytics?.automatedCount ?? 0;
-  const resolvedPct = total > 0 ? Math.round(((analytics?.routineResolved ?? automated) / total) * 100) : 0;
-  const escalatedPct = analytics?.humanReviewRate ?? 0;
-  const resolvedCount = (analytics?.routineResolved ?? 0) + (analytics?.byActionStatus?.approved ?? 0);
-  const pendingCount = analytics?.pendingApprovals ?? 0;
+  const needsHuman = analytics?.needsHumanCount ?? 0;
   const avgConfidence = analytics?.averageConfidence ?? 0;
+  const pendingApprovals = analytics?.pendingApprovals ?? 0;
+  const resolvedCount = (analytics?.routineResolved ?? 0) + (analytics?.byActionStatus?.approved ?? 0);
+  const resolvedPct = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
 
-  // Traffic Activity bars by canonical queue (highest bar highlighted in cobalt blue)
+  // Bar chart data by queue — peak bar rendered in cool slate gray (#86888E), others matte charcoal (#222326)
   const queueEntries = Object.entries(analytics?.byQueue || {});
-  const trafficData =
+  const chartData =
     queueEntries.length > 0
       ? queueEntries.map(([q, count]) => ({
           name: q.replace("_support", "").replace("_review", ""),
@@ -170,26 +198,71 @@ export default function OverviewView({
           { name: "schol", count: 0 },
           { name: "general", count: 0 },
         ];
-  const maxTraffic = Math.max(0, ...trafficData.map((d) => d.count));
+  const maxBar = Math.max(0, ...chartData.map((d) => d.count));
 
-  // Top 3 real categories for "Reasons for Support Requests"
-  const catEntries = Object.entries(analytics?.byCategory || {})
-    .sort((a, b) => b[1] - a[1]);
-  const topCats = [
-    catEntries[0] || ["billing", 0],
-    catEntries[1] || ["registration", 0],
-    catEntries[2] || ["examination", 0],
-  ];
-
-  const feedItems = safeTickets.slice(0, 4);
+  const recentRows = filteredTickets.slice(0, 6);
+  const ticketsOnSelectedDay = selectedIso
+    ? safeTickets.filter((t) => (t.createdAt || "").slice(0, 10) === selectedIso).length
+    : 0;
 
   return (
     <div className="space-y-5">
+      {/* Top Filter Pills Row (matches reference) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(demos || []).slice(0, 5).map((demo) => (
+            <button
+              key={demo.caseId}
+              type="button"
+              disabled={runningDemoId === demo.caseId}
+              onClick={() => triggerDemo(demo.caseId)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium bg-white dark:bg-[#17171a] border border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-[#1C1D20] hover:text-white hover:border-[#1C1D20] dark:hover:bg-white dark:hover:text-zinc-900 transition-all disabled:opacity-50"
+              title={`Run Demo ${demo.caseId}: ${demo.title}`}
+            >
+              <Play className="w-2.5 h-2.5" />
+              Demo {demo.caseId}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
+          <div className="inline-flex items-center gap-1">
+            {TIMEFRAMES.map((tf) => {
+              const active = timeframe === tf;
+              return (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => setTimeframe(tf)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                    active
+                      ? "bg-[#787A82] text-white shadow-sm"
+                      : "bg-white dark:bg-[#17171a] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white border border-zinc-200/70 dark:border-zinc-800"
+                  }`}
+                >
+                  {tf}
+                </button>
+              );
+            })}
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-[#17171a] border border-zinc-200/70 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300">
+            <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+            <span>
+              {new Date().toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* Active Auto-Detected Incident Banner */}
       {activeIncident && (
         <div
           role="alert"
-          className="card p-4 sm:p-5 border-rose-300 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/10 space-y-3"
+          className="card p-4 sm:p-5 border-rose-300 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/10 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 text-rose-800 dark:text-rose-200">
@@ -207,7 +280,7 @@ export default function OverviewView({
               type="button"
               disabled={incidentBusy}
               onClick={handleResolve}
-              className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl disabled:opacity-60"
+              className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-full disabled:opacity-60"
             >
               Resolve incident
             </button>
@@ -218,13 +291,13 @@ export default function OverviewView({
               value={incidentMsg}
               onChange={(e) => setIncidentMsg(e.target.value)}
               placeholder="Post a simulated bulk update to all linked tickets..."
-              className="flex-1 text-xs rounded-xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-zinc-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500"
+              className="flex-1 text-xs rounded-full border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-zinc-950 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
             <button
               type="button"
               disabled={incidentBusy || !incidentMsg.trim()}
               onClick={handlePostUpdate}
-              className="text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl disabled:opacity-50"
+              className="text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-full disabled:opacity-50"
             >
               Post update (Simulated)
             </button>
@@ -232,362 +305,334 @@ export default function OverviewView({
         </div>
       )}
 
-      {/* Main AgentOps-Style Bento Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* LEFT COLUMN (4 cols) */}
-        <div className="xl:col-span-4 flex flex-col gap-4">
-          {/* Overview Panel Hero Card */}
-          <div className="card p-6 flex flex-col justify-between gap-6">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 leading-tight">
-                  ResolveAI
-                  <span className="block font-normal text-zinc-400 dark:text-zinc-500">
-                    Overview Panel
-                  </span>
-                </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2 max-w-[240px]">
-                  Real-time snapshot of deterministic triage, escalations, and policy guardrails.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Open Analytics"
-                onClick={() => onNavigate("analytics")}
-                className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 transition-colors"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 3-tier breakdown matching reference */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                  <span className="w-2 h-2 rounded-full bg-blue-600" />
-                  Low
-                </div>
-                <div className="text-xl font-semibold tabular-nums mt-0.5">{lowCount}</div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                  <span className="w-2 h-2 rounded-full bg-blue-300" />
-                  Medium
-                </div>
-                <div className="text-xl font-semibold tabular-nums mt-0.5">{medCount}</div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                  <span className="w-2 h-2 rounded-full bg-zinc-300 dark:bg-zinc-600" />
-                  Urgent
-                </div>
-                <div className="text-xl font-semibold tabular-nums mt-0.5">{highCritCount}</div>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <SemiGauge
-                percent={total > 0 ? resolvedPct : 0}
-                subLabel={`${resolvedPct}% Automated`}
-                centerValue={total}
-                centerLabel="Total Tickets"
-              />
-            </div>
+      {/* 4 KPI Stat Cards (1st Card = Hero Matte Charcoal!) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="hero-charcoal rounded-[22px] p-5 text-white shadow-lg shadow-zinc-900/15 flex flex-col justify-between min-h-[118px]">
+          <div className="relative z-10 text-xs font-medium text-zinc-400">
+            Total Tickets
           </div>
-
-          {/* Live Issue Feed Card */}
-          <div className="card p-5 flex-1">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-medium text-zinc-900 dark:text-zinc-100">
-                Live Issue <span className="text-zinc-400 font-normal">Feed</span>
-              </h3>
-              <button
-                type="button"
-                aria-label="View all tickets"
-                onClick={() => onNavigate("tickets")}
-                className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-              </button>
+          <div className="relative z-10 mt-2">
+            <div className="text-3xl font-bold tracking-tight tabular-nums">{total}</div>
+            <div className="inline-flex items-center gap-1 text-[11px] text-emerald-400 mt-1.5">
+              <TrendingUp className="w-3 h-3" />
+              <span>{resolvedCount} resolved</span>
             </div>
-
-            {feedItems.length === 0 ? (
-              <div className="py-8 text-center text-xs text-zinc-400">
-                No tickets yet — click <strong>Run All 5 Demos</strong> below.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {feedItems.map((t) => {
-                  const Icon = CAT_ICON[t.output.category] || HelpCircle;
-                  return (
-                    <button
-                      key={t.output.ticketId}
-                      type="button"
-                      onClick={() => onOpenTicket(t.output.ticketId)}
-                      className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-50/90 dark:bg-zinc-950/60 border border-zinc-200/60 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-blue-500/40 text-left transition-all"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 capitalize truncate">
-                            {t.output.category.replaceAll("_", " ")}
-                          </div>
-                          <div className="text-[11px] font-mono text-zinc-500 truncate">
-                            ID: #{t.output.ticketId}
-                          </div>
-                        </div>
-                      </div>
-                      <MoreHorizontal className="w-4 h-4 text-zinc-400 shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
 
-        {/* RIGHT COLUMN (8 cols) */}
-        <div className="xl:col-span-8 flex flex-col gap-4">
-          {/* Top 3 KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="card p-5 flex flex-col justify-between min-h-[112px]">
-              <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Total Incoming Tickets
-              </div>
-              <div className="flex items-baseline gap-2 mt-3">
-                <span className="text-3xl font-semibold tracking-tight tabular-nums">{total}</span>
-                <span className="text-[11px] font-medium text-emerald-600">Live</span>
-              </div>
+        <div className="card p-5 flex flex-col justify-between min-h-[118px]">
+          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Auto-Resolved
+          </div>
+          <div className="mt-2">
+            <div className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white tabular-nums">
+              {automated}
             </div>
-
-            <div className="card p-5 flex flex-col justify-between min-h-[112px]">
-              <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Avg. Classification Confidence
-              </div>
-              <div className="flex items-baseline gap-1 mt-3">
-                <span className="text-3xl font-semibold tracking-tight tabular-nums">
-                  {avgConfidence}
-                </span>
-                <span className="text-lg text-zinc-400 font-normal">%</span>
-              </div>
-            </div>
-
-            <div className="card p-5 flex flex-col justify-between min-h-[112px]">
-              <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Guardrails &amp; Injections
-              </div>
-              <div className="flex items-baseline gap-1 mt-3">
-                <span className="text-3xl font-semibold tracking-tight tabular-nums">
-                  {analytics?.injectionDetectedCount ?? 0}
-                </span>
-                <span className="text-sm text-zinc-400 font-normal">
-                  flagged · {analytics?.guardrailTriggeredCount ?? 0} blocked
-                </span>
-              </div>
+            <div className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 mt-1.5">
+              <TrendingUp className="w-3 h-3" />
+              <span>{resolvedPct}% of total</span>
             </div>
           </div>
+        </div>
 
-          {/* Middle Hero Bar Chart: Support Traffic Activity */}
-          <div className="card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Support Traffic Activity
-                </h3>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-semibold tracking-tight tabular-nums">
-                    {total}
-                  </span>
-                  <span className="text-xs text-zinc-400">tickets routed across queues</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {onStartGuidedDemo && (
-                  <button
-                    type="button"
-                    onClick={onStartGuidedDemo}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-                  >
-                    <Play className="w-3.5 h-3.5 text-blue-600" />
-                    2-min Tour
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={runningAll || !demos?.length}
-                  onClick={triggerAllDemos}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-3.5 py-1.5 rounded-xl shadow-sm shadow-blue-600/20 disabled:opacity-60 transition-colors"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  {runningAll ? "Running..." : "Run All 5 Demos"}
-                </button>
-              </div>
+        <div className="card p-5 flex flex-col justify-between min-h-[118px]">
+          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Needs Human
+          </div>
+          <div className="mt-2">
+            <div className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white tabular-nums">
+              {needsHuman}
             </div>
-
-            <div className="h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={trafficData} barCategoryGap="24%">
-                  <XAxis
-                    dataKey="name"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11, fill: "#71717A" }}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "rgba(29,78,216,0.06)" }}
-                    contentStyle={{
-                      borderRadius: "10px",
-                      border: "1px solid #e4e4e7",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="count" radius={[8, 8, 4, 4]}>
-                    {trafficData.map((entry) => (
-                      <Cell
-                        key={entry.name}
-                        fill={
-                          maxTraffic > 0 && entry.count === maxTraffic
-                            ? "#1D4ED8"
-                            : "#E5E7EB"
-                        }
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="text-[11px] text-zinc-500 mt-1.5">
+              {pendingApprovals} pending approval
             </div>
           </div>
+        </div>
 
-          {/* Bottom 2-Card Row: Reasons for Support Requests + Resolution Status */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1">
-            {/* Reasons for Support Requests */}
-            <div className="card p-5 md:col-span-7 flex flex-col justify-between gap-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Reasons for Support Requests
-                </h3>
-                <button
-                  type="button"
-                  aria-label="Open Analytics"
-                  onClick={() => onNavigate("analytics")}
-                  className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"
-                >
-                  <ArrowUpRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                {topCats.map(([cat, count], idx) => (
-                  <div key={cat}>
-                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 capitalize truncate">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          idx === 0
-                            ? "bg-blue-600"
-                            : idx === 1
-                            ? "bg-blue-300"
-                            : "bg-zinc-300 dark:bg-zinc-600"
-                        }`}
-                      />
-                      {cat.replaceAll("_", " ")}
-                    </div>
-                    <div className="text-2xl font-semibold tabular-nums mt-1">{count}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Clean mini proportional bars matching reference */}
-              <div className="grid grid-cols-6 gap-2.5 items-end h-14 pt-2">
-                {trafficData.slice(0, 6).map((d) => {
-                  const pct = maxTraffic > 0 ? Math.max(16, Math.round((d.count / maxTraffic) * 100)) : 20;
-                  return (
-                    <div key={d.name} className="flex flex-col items-center gap-1 h-full justify-end">
-                      <div className="w-full bg-zinc-100 dark:bg-zinc-800 rounded-md h-full flex items-end overflow-hidden">
-                        <div
-                          className="w-full bg-[#1D4ED8] rounded-md transition-all duration-500"
-                          style={{ height: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+        <div className="card p-5 flex flex-col justify-between min-h-[118px]">
+          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Avg. Confidence
+          </div>
+          <div className="mt-2">
+            <div className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white tabular-nums">
+              {avgConfidence}%
             </div>
-
-            {/* Resolution Status Semi-Gauge */}
-            <div className="card p-5 md:col-span-5 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Resolution Status
-                </h3>
-                <button
-                  type="button"
-                  aria-label="Open Review Queue"
-                  onClick={() => onNavigate("review")}
-                  className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"
-                >
-                  <ArrowUpRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <SemiGauge
-                percent={escalatedPct}
-                centerValue={`${escalatedPct}%`}
-                centerLabel="Escalated"
-              />
-
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                <div>
-                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                    <span className="w-2 h-2 rounded-full bg-blue-600" />
-                    Resolved
-                  </div>
-                  <div className="text-lg font-semibold tabular-nums mt-0.5">{resolvedCount}</div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                    <span className="w-2 h-2 rounded-full bg-zinc-300 dark:bg-zinc-600" />
-                    Pending
-                  </div>
-                  <div className="text-lg font-semibold tabular-nums mt-0.5">{pendingCount}</div>
-                </div>
-              </div>
+            <div className="text-[11px] text-zinc-500 mt-1.5">
+              {analytics?.guardrailTriggeredCount ?? 0} guardrail blocks
             </div>
           </div>
         </div>
       </div>
 
-      {/* Compact 5 Demo Scenarios Strip (keeps all hackathon demos 1 click away) */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-            Quick Live Pipeline Demos (<span className="font-mono">POST /api/demo/:caseId</span>)
+      {/* Middle Row: Pill Bar Chart (8 cols) + Interactive Calendar & Ring Card (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Left: Thick Rounded Pill Bar Chart */}
+        <div className="card p-6 lg:col-span-8 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                Tickets by Queue
+              </h2>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Live distribution across canonical routing queues
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={runningAll || !demos?.length}
+                onClick={triggerAllDemos}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#1C1D20] hover:bg-black text-white dark:bg-white dark:text-zinc-900 transition-colors disabled:opacity-60"
+              >
+                <Zap className="w-3 h-3" />
+                {runningAll ? "Running..." : "Run 5 Demos"}
+              </button>
+              <button
+                type="button"
+                aria-label="Open Analytics"
+                onClick={() => onNavigate("analytics")}
+                className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-700 dark:text-zinc-200 transition-colors"
+              >
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${runningAll ? "animate-spin" : ""}`} />
+
+          <div className="h-[230px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} barSize={38}>
+                <XAxis
+                  dataKey="name"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "#71717A" }}
+                  dy={8}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "#A1A1AA" }}
+                  width={26}
+                />
+                <Tooltip
+                  cursor={{ fill: "rgba(24,24,27,0.04)", radius: 10 }}
+                  contentStyle={{
+                    borderRadius: "14px",
+                    border: "1px solid #e4e4e7",
+                    fontSize: "12px",
+                    boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
+                  }}
+                />
+                <Bar dataKey="count" radius={[12, 12, 12, 12]}>
+                  {chartData.map((entry) => (
+                    <Cell
+                      key={entry.name}
+                      fill={
+                        maxBar > 0 && entry.count === maxBar
+                          ? "#86888E"
+                          : "#202124"
+                      }
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-          {(demos || []).map((demo) => (
-            <button
-              key={demo.caseId}
-              type="button"
-              disabled={runningDemoId === demo.caseId}
-              onClick={() => triggerDemo(demo.caseId)}
-              className="group text-left p-3 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-500/10 transition-all disabled:opacity-60"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-                  Demo {demo.caseId}
+
+        {/* Right Stack: Mini Interactive Calendar + Resolution Ring */}
+        <div className="lg:col-span-4 flex flex-col gap-4">
+          {/* Interactive 5-Day Week Strip */}
+          <div className="card p-5 flex-1 flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-4">
+              <button
+                type="button"
+                aria-label="Previous days"
+                onClick={() => setDayOffset((o) => o - 1)}
+                className="w-7 h-7 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center text-zinc-500 transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {monthHeading}
+              </span>
+              <button
+                type="button"
+                aria-label="Next days"
+                onClick={() => setDayOffset((o) => o + 1)}
+                className="w-7 h-7 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center text-zinc-500 transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 text-center my-auto">
+              {calendarDays.map((day, idx) => {
+                const active = idx === selectedDayIdx;
+                return (
+                  <button
+                    key={day.iso}
+                    type="button"
+                    onClick={() => setSelectedDayIdx(idx)}
+                    className={`flex flex-col items-center justify-center py-3 rounded-2xl transition-all ${
+                      active
+                        ? "bg-[#7D7F86] text-white shadow-lg shadow-zinc-500/25 scale-[1.04]"
+                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400"
+                    }`}
+                  >
+                    <span
+                      className={`text-[11px] font-medium ${
+                        active ? "text-zinc-100" : "text-zinc-400"
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                    <span
+                      className={`text-sm font-bold mt-2 tabular-nums ${
+                        active ? "text-white" : "text-zinc-900 dark:text-zinc-100"
+                      }`}
+                    >
+                      {day.date}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-[11px] text-center text-zinc-400 mt-3">
+              {ticketsOnSelectedDay} ticket{ticketsOnSelectedDay === 1 ? "" : "s"} logged on{" "}
+              <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                {calendarDays[selectedDayIdx]?.label} {calendarDays[selectedDayIdx]?.date}
+              </span>
+            </div>
+          </div>
+
+          {/* Horizontal Resolution Growth Ring Card */}
+          <div className="card p-5 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Resolution rate
+              </h3>
+              <div className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
+                <TrendingUp className="w-3 h-3" />
+                <span>
+                  {resolvedCount} of {total} tickets resolved
                 </span>
-                <Play className="w-3 h-3 text-zinc-400 group-hover:text-blue-600" />
               </div>
-              <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 mt-1 line-clamp-1">
-                {demo.title}
-              </div>
-            </button>
-          ))}
+            </div>
+            <RingProgress percent={resolvedPct} />
+          </div>
         </div>
+      </div>
+
+      {/* Bottom Full-Width Table Card: Recent Tickets */}
+      <div className="card overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-100 dark:border-zinc-800/80">
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+            Recent Tickets
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Run all 5 demos"
+              disabled={runningAll || !demos?.length}
+              onClick={triggerAllDemos}
+              className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${runningAll ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              aria-label="View all tickets"
+              onClick={() => onNavigate("tickets")}
+              className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 transition-colors"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {recentRows.length === 0 ? (
+          <div className="py-12 px-6 text-center text-xs text-zinc-400">
+            No tickets yet in this window. Click <strong>Run 5 Demos</strong> or one of the Demo pills above to populate live data.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                  <th className="py-3 px-6">Issue Category</th>
+                  <th className="py-3 px-4">Queue</th>
+                  <th className="py-3 px-4">Ticket ID</th>
+                  <th className="py-3 px-4">Confidence</th>
+                  <th className="py-3 px-6 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70 text-xs">
+                {recentRows.map((t) => {
+                  const o = t.output;
+                  const Icon = CAT_ICON[o.category] || HelpCircle;
+                  const isPending = o.actionStatus === "pending_approval";
+                  const isApproved = o.actionStatus === "approved";
+                  return (
+                    <tr
+                      key={o.ticketId}
+                      onClick={() => onOpenTicket(o.ticketId)}
+                      className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors"
+                    >
+                      <td className="py-3.5 px-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0">
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-semibold text-zinc-900 dark:text-zinc-100 capitalize">
+                              {o.category.replaceAll("_", " ")}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 truncate max-w-[220px]">
+                              {t.rawText}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-zinc-600 dark:text-zinc-300 font-medium">
+                        {o.destinationQueue.replaceAll("_", " ")}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono font-semibold text-zinc-700 dark:text-zinc-300">
+                        #{o.ticketId}
+                      </td>
+                      <td className="py-3.5 px-4 font-semibold tabular-nums text-zinc-800 dark:text-zinc-200">
+                        {o.confidence}%
+                      </td>
+                      <td className="py-3.5 px-6 text-right">
+                        <span
+                          className={`inline-flex items-center px-3 py-1 rounded-full text-[11px] font-medium ${
+                            isApproved
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                              : isPending
+                              ? "bg-[#1C1D20] text-white dark:bg-white dark:text-zinc-900"
+                              : o.needsHuman
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                              : "bg-[#7D7F86] text-white"
+                          }`}
+                        >
+                          {isApproved
+                            ? "Approved"
+                            : isPending
+                            ? "Review"
+                            : o.needsHuman
+                            ? "Escalated"
+                            : "Resolved"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

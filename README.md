@@ -61,8 +61,77 @@ Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`:
 | `GROQ_TIMEOUT_MS` | `8000` | Timeout before retry / fallback |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed CORS origin (no wildcard fallback in production) |
 | `WEBHOOK_KEY` | *(empty)* | Required `x-webhook-key` header for `POST /api/webhook/tickets` (warns & allows if empty in dev; `503` in prod) |
-| `PERSIST_STORE` | `false` | Set `true` to persist tickets & audit logs to JSON files |
-| `STORE_DIR` | `./data` | Directory for JSON persistence when `PERSIST_STORE=true` |
+| `PERSIST_STORE` | `false` | Legacy JSON flag (prefer `STORE_DRIVER`) |
+| `STORE_DRIVER` | `memory` | Storage driver: `memory` (default zero-setup), `json`, or `mongo` |
+| `MONGODB_URI` | *(empty)* | MongoDB connection string (when `STORE_DRIVER=mongo`) |
+| `MONGODB_DB` | `resolveai` | MongoDB database name |
+| `SEED_DEMO_DATA` | `true` | Seeds 8 synthetic tickets through the real pipeline if `tickets` is empty |
+| `STORE_DIR` | `./data` | Directory for JSON persistence when `STORE_DRIVER=json` |
+
+---
+
+## Database (Zero-Setup Default + Local MongoDB)
+
+By default, **`npm install && npm run dev` runs with zero database installed** (`STORE_DRIVER=memory`). Tickets, reviews, audit entries, sessions, and incidents work immediately in memory.
+
+### Drivers
+- `memory` *(default)* — fast, zero-setup in-memory store.
+- `json` — persists state as local JSON files under `STORE_DIR`.
+- `mongo` — strict Mongoose schemas (`tickets`, append-only `audit`, `reviews`, `users`, TTL-indexed `sessions` storing SHA-256 token hashes only, `incidents`, `systemstatus`, `counters`). If `MONGODB_URI` is unreachable or times out within **5 seconds**, ResolveAI masks any password in the URI, logs:
+  `MongoDB not reachable at <host>, falling back to in-memory store. Is mongod running?`
+  and keeps running cleanly in **`memory-fallback`** mode. If Mongo drops later, write routes return a clean `503` JSON error.
+
+### Option A: Docker Compose (Easiest Local Option)
+```bash
+docker compose up -d
+```
+Starts `mongo:7` on `127.0.0.1:27017` with persistent named volume `resolveai_mongo_data` and a built-in `mongosh` healthcheck.
+
+### Option B: Native Local Install
+- **Windows:** Install **MongoDB Community Server** (MSI) with *"Install MongoDB as a Service"* checked (or `winget install MongoDB.Server`). Service name: `MongoDB`. Start via `net start MongoDB` in an elevated terminal.
+- **macOS (Homebrew):**
+  ```bash
+  brew tap mongodb/brew
+  brew install mongodb-community@7.0
+  brew services start mongodb-community@7.0
+  ```
+- **Linux (Ubuntu/Debian):** Install `mongodb-org` per the official MongoDB apt repo, then:
+  ```bash
+  sudo systemctl enable --now mongod
+  ```
+
+### Viewing Data with MongoDB Compass
+Download **MongoDB Compass**, connect to `mongodb://127.0.0.1:27017`, and open the **`resolveai`** database to inspect `tickets`, `audit`, `reviews`, `users`, `sessions`, `incidents`, `systemstatus`, and `counters`.
+
+### `127.0.0.1` vs `localhost` Note
+Always use **`mongodb://127.0.0.1:27017`** instead of `mongodb://localhost:27017`. On Windows and newer Node.js versions, `localhost` often resolves to IPv6 (`::1`), while `mongod` listens only on IPv4 (`127.0.0.1`), causing `ECONNREFUSED ::1:27017`.
+
+### Local `.env` & Verification
+Copy `backend/.env.example` to `backend/.env` and set:
+```env
+STORE_DRIVER=mongo
+MONGODB_URI=mongodb://127.0.0.1:27017
+MONGODB_DB=resolveai
+SEED_DEMO_DATA=true
+```
+Verify connectivity, server version, and collection counts:
+```bash
+npm run db:check
+```
+And verify via the running API:
+```bash
+curl http://localhost:3001/api/health
+```
+Look for `"storeMode": "mongo"` and `"storeHealthy": true` (or `"storeMode": "memory-fallback"` if unreachable). The active store badge also appears on the **Settings** page.
+
+> **Important (Deployed Servers):** A `localhost` / `127.0.0.1` MongoDB database is **not reachable** from a deployed cloud server (Render, Railway, Fly.io, etc.). In production deployments, either set `MONGODB_URI` to a hosted **MongoDB Atlas** URI or run in `STORE_DRIVER=memory` with `SEED_DEMO_DATA=true`.
+
+### Database Scripts
+```bash
+npm run db:check         # Connects to MONGODB_URI, prints version, db name & collection counts
+npm run db:seed          # Idempotently seeds demo users + 8 real-pipeline tickets if empty
+npm run db:reset         # Clears tickets/audit/reviews/incidents/counters (refuses NODE_ENV=production unless --force)
+```
 
 ---
 

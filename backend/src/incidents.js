@@ -1,13 +1,18 @@
 import { updateSystemStatus } from "./config.js";
-import { getTicket, appendAudit, saveTicket } from "./store.js";
+import {
+  getActiveStore,
+  getTicket,
+  appendAudit,
+  saveTicket,
+  nextIncidentId,
+} from "./store.js";
 import { createAuditEntry } from "./pipeline/auditLog.js";
 
 const OUTAGE_SIGNAL_RX =
   /\b(down|503|502|500|outage|cannot log in|can't log in|cannot log into|not loading|portal nahi chal raha|chal nahi raha)\b/i;
 
+// Sliding-window outage signal tracker stays in memory for fast burst detection
 const signals = []; // { ticketId, ownerKey, text, timestamp }
-const incidents = []; // { id, status, opened_at, resolved_at, ticketIds, summary, source, updates }
-let incidentSeq = 1;
 
 export function hasOutageSignal(text) {
   return OUTAGE_SIGNAL_RX.test(String(text || ""));
@@ -24,22 +29,18 @@ function getThreshold() {
 
 export function resetIncidents() {
   signals.length = 0;
-  incidents.length = 0;
-  incidentSeq = 1;
 }
 
-export function getActiveIncident() {
-  return incidents.find((i) => i.status === "open") || null;
+export async function getActiveIncident() {
+  return getActiveStore().getActiveIncident();
 }
 
-export function listIncidents() {
-  return [...incidents].sort((a, b) =>
-    String(b.opened_at).localeCompare(String(a.opened_at))
-  );
+export async function listIncidents() {
+  return getActiveStore().listIncidents();
 }
 
-export function getIncident(id) {
-  return incidents.find((i) => i.id === id) || null;
+export async function getIncident(id) {
+  return getActiveStore().getIncident(id);
 }
 
 /**
@@ -47,42 +48,42 @@ export function getIncident(id) {
  * Counts DISTINCT ownerIds (falling back to ticketId when unauthenticated),
  * so one student spamming cannot trigger an incident.
  */
-export function evaluateOutageSignal(record, now = new Date()) {
+export async function evaluateOutageSignal(record, now = new Date()) {
   const text = record?.audit?.sanitizedText || "";
-  if (!hasOutageSignal(text)) return { matched: false, incident: getActiveIncident() };
+  if (!hasOutageSignal(text)) {
+    return { matched: false, incident: await getActiveIncident() };
+  }
 
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const ticketId = record.output.ticketId;
-  // Distinct owner key so one student spamming 5 tickets counts as 1
   const ownerKey = record.ownerId ? `owner:${record.ownerId}` : `ticket:${ticketId}`;
 
   signals.push({ ticketId, ownerKey, text, timestamp: nowMs });
 
-  // Prune signals outside sliding window
   const cutoff = nowMs - getWindowMs();
   while (signals.length > 0 && signals[0].timestamp < cutoff) {
     signals.shift();
   }
 
-  const active = getActiveIncident();
+  const store = getActiveStore();
+  const active = await store.getActiveIncident();
   if (active) {
     if (!active.ticketIds.includes(ticketId)) {
       active.ticketIds.push(ticketId);
+      await store.saveIncident(active);
     }
     record.incidentId = active.id;
     record.audit.incidentId = active.id;
-    saveTicket(record);
+    await saveTicket(record);
     return { matched: true, created: false, incident: active };
   }
 
-  // Count distinct ownerKeys in current window
   const distinctOwners = new Set(signals.map((s) => s.ownerKey));
   if (distinctOwners.size < getThreshold()) {
     return { matched: true, created: false, incident: null, distinctCount: distinctOwners.size };
   }
 
-  // Threshold crossed -> open a new auto incident and link all window tickets
-  const id = `INC-AUTO-${String(incidentSeq++).padStart(3, "0")}`;
+  const id = await nextIncidentId();
   const linkedTicketIds = [...new Set(signals.map((s) => s.ticketId))];
   const incident = {
     id,
@@ -94,28 +95,29 @@ export function evaluateOutageSignal(record, now = new Date()) {
     summary: `Portal incident detected (${distinctOwners.size} distinct reporters, ${linkedTicketIds.length} tickets in window).`,
     updates: [],
   };
-  incidents.push(incident);
+  await store.saveIncident(incident);
 
-  // Link all earlier matching tickets (plus current) to this incident
   for (const tid of linkedTicketIds) {
-    const t = tid === ticketId ? record : getTicket(tid);
+    const t = tid === ticketId ? record : await getTicket(tid);
     if (t) {
       t.incidentId = id;
       t.audit = t.audit || {};
       t.audit.incidentId = id;
-      saveTicket(t);
+      await saveTicket(t);
     }
   }
 
-  updateSystemStatus({
+  const statusPatch = {
     portalOutage: true,
     severity: "high",
     incidentId: id,
     source: "auto",
     statusMessage: `Active portal incident (${id}): IT support is investigating. Known issue, no need to send more details.`,
-  });
+  };
+  await store.updateSystemStatus(statusPatch);
+  updateSystemStatus(statusPatch);
 
-  appendAudit(
+  await appendAudit(
     createAuditEntry({
       ticketId,
       stage: "incident_opened",
@@ -132,8 +134,9 @@ export function evaluateOutageSignal(record, now = new Date()) {
   return { matched: true, created: true, incident };
 }
 
-export function postIncidentUpdate(incidentId, message, actor = null) {
-  const incident = getIncident(incidentId);
+export async function postIncidentUpdate(incidentId, message, actor = null) {
+  const store = getActiveStore();
+  const incident = await store.getIncident(incidentId);
   if (!incident) return null;
   const now = new Date().toISOString();
   const cleanMsg = String(message || "").trim();
@@ -143,10 +146,12 @@ export function postIncidentUpdate(incidentId, message, actor = null) {
     at: now,
     by: actor ? { id: actor.id, name: actor.name, role: actor.role } : null,
   };
+  incident.updates = Array.isArray(incident.updates) ? incident.updates : [];
   incident.updates.push(entry);
+  await store.saveIncident(incident);
 
   for (const tid of incident.ticketIds) {
-    const t = getTicket(tid);
+    const t = await getTicket(tid);
     if (!t) continue;
     t.thread = Array.isArray(t.thread) ? t.thread : [];
     t.thread.push({
@@ -154,10 +159,10 @@ export function postIncidentUpdate(incidentId, message, actor = null) {
       text: `[Simulated Incident Update · ${incident.id}] ${cleanMsg}`,
       at: now,
     });
-    saveTicket(t);
+    await saveTicket(t);
   }
 
-  appendAudit(
+  await appendAudit(
     createAuditEntry({
       ticketId: incident.id,
       stage: "incident_update_posted",
@@ -175,16 +180,18 @@ export function postIncidentUpdate(incidentId, message, actor = null) {
   return incident;
 }
 
-export function resolveIncident(incidentId, note = "", actor = null) {
-  const incident = getIncident(incidentId);
+export async function resolveIncident(incidentId, note = "", actor = null) {
+  const store = getActiveStore();
+  const incident = await store.getIncident(incidentId);
   if (!incident) return null;
   const now = new Date().toISOString();
   incident.status = "resolved";
   incident.resolved_at = now;
   const cleanNote = String(note || "Portal services have been restored.").trim();
+  await store.saveIncident(incident);
 
   for (const tid of incident.ticketIds) {
-    const t = getTicket(tid);
+    const t = await getTicket(tid);
     if (!t) continue;
     t.status = "resolved_by_incident";
     t.audit = t.audit || {};
@@ -196,18 +203,20 @@ export function resolveIncident(incidentId, note = "", actor = null) {
       text: `[Simulated Incident Resolved · ${incident.id}] ${cleanNote}`,
       at: now,
     });
-    saveTicket(t);
+    await saveTicket(t);
   }
 
-  updateSystemStatus({
+  const statusPatch = {
     portalOutage: false,
     severity: "none",
     incidentId: null,
     source: "auto",
     statusMessage: "All student portal services are currently operational.",
-  });
+  };
+  await store.updateSystemStatus(statusPatch);
+  updateSystemStatus(statusPatch);
 
-  appendAudit(
+  await appendAudit(
     createAuditEntry({
       ticketId: incident.id,
       stage: "incident_resolved",

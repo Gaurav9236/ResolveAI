@@ -11,6 +11,9 @@ import {
   AlertCircle,
   RefreshCw,
   PlusCircle,
+  Settings,
+  HelpCircle,
+  Play,
 } from "lucide-react";
 import { api, getStoredToken, setStoredToken } from "./api.js";
 import { getNavForRole, getDefaultPageForRole, canAccessPage } from "./roleNav.js";
@@ -38,11 +41,15 @@ const SettingsView = lazy(() => import("./components/SettingsView.jsx"));
 function PageSkeleton() {
   return (
     <div className="space-y-4 animate-pulse" role="status" aria-label="Loading page">
-      <div className="h-24 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
-        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
-        <div className="h-32 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="h-28 rounded-[22px] bg-zinc-300/60 dark:bg-zinc-800/70" />
+        <div className="h-28 rounded-[22px] bg-zinc-200/70 dark:bg-zinc-800/70" />
+        <div className="h-28 rounded-[22px] bg-zinc-200/70 dark:bg-zinc-800/70" />
+        <div className="h-28 rounded-[22px] bg-zinc-200/70 dark:bg-zinc-800/70" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 h-64 rounded-[22px] bg-zinc-200/70 dark:bg-zinc-800/70" />
+        <div className="lg:col-span-4 h-64 rounded-[22px] bg-zinc-200/70 dark:bg-zinc-800/70" />
       </div>
       <span className="sr-only">Loading content...</span>
     </div>
@@ -86,7 +93,7 @@ export default function App() {
     function onKey(e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (user) setCmdOpen((o) => !o);
+        if (user && user.role !== "student") setCmdOpen((o) => !o);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -187,7 +194,6 @@ export default function App() {
 
   async function handleLogin(email, password) {
     const res = await api.login(email, password);
-    // Clear previous user's state BEFORE rendering new role's view (prevents studentView -> staff crash)
     setTickets([]);
     setAnalytics(null);
     setDemos([]);
@@ -306,7 +312,7 @@ export default function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA] dark:bg-[#09090B] text-zinc-500 text-xs">
+      <div className="min-h-screen flex items-center justify-center bg-[#EFEFF1] dark:bg-[#0D0D0F] text-zinc-500 text-xs">
         Checking session...
       </div>
     );
@@ -316,8 +322,8 @@ export default function App() {
     return (
       <>
         {toast && (
-          <div className="fixed top-4 right-4 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-3.5 py-2.5 rounded-xl shadow-lg border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-100">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <div className="fixed top-4 right-4 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-3.5 py-2.5 rounded-full shadow-lg border bg-[#1C1D20] text-white border-zinc-700">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             {toast.message}
           </div>
         )}
@@ -332,30 +338,28 @@ export default function App() {
 
   const isStudent = user.role === "student";
   const navItems = getNavForRole(user.role);
+  const mainNavItems = navItems.filter((n) => !["settings", "kb"].includes(n.id));
   const pendingApprovals = isStudent
     ? []
     : tickets.filter(
         (t) => t.output?.needsHuman && t.output?.actionStatus === "pending_approval"
       );
-  const todayLabel = new Date().toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
 
   const activeNavLabel =
     page === "ticket_detail" || page === "student_ticket_detail"
       ? `Ticket ${selectedTicketId}`
-      : navItems.find((n) => n.id === page)?.label || (isStudent ? "Home" : "Overview");
+      : page === "overview"
+      ? "Dashboard"
+      : navItems.find((n) => n.id === page)?.label || (isStudent ? "Home" : "Dashboard");
 
   return (
-    <div className="min-h-screen flex bg-[#F3F4F6] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100">
+    <div className="min-h-screen flex bg-[#EFEFF1] dark:bg-[#0D0D0F] text-zinc-900 dark:text-zinc-100">
       {/* Toast Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-900 dark:border-zinc-200"
+          className="fixed bottom-5 right-5 z-50 animate-fade-in flex items-center gap-2 text-xs font-medium px-4 py-2.5 rounded-full shadow-xl border bg-[#1C1D20] text-white border-zinc-700 dark:bg-white dark:text-zinc-900 dark:border-zinc-200"
         >
           {toast.type === "error" ? (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -369,146 +373,180 @@ export default function App() {
       {/* Mobile backdrop */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
-      {/* Slim Icon-Rail Sidebar (desktop) / Full Drawer (mobile) */}
+      {/* Left Clean White Sidebar (Skillset Reference Style) */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-60 lg:w-[76px] shrink-0 bg-white dark:bg-zinc-950 border-r border-zinc-200/70 dark:border-zinc-800 flex flex-col items-stretch lg:items-center py-4 transition-transform ${
+        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-[240px] shrink-0 bg-white dark:bg-[#131316] border-r border-zinc-200/70 dark:border-zinc-800/80 flex flex-col justify-between py-6 px-5 transition-transform duration-200 ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        <div className="px-4 lg:px-0 flex items-center justify-between lg:justify-center w-full mb-5">
-          <button
-            type="button"
-            onClick={() => navigate(getDefaultPageForRole(user.role))}
-            title="ResolveAI Home"
-            aria-label="ResolveAI Home"
-            className="w-10 h-10 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold text-sm flex items-center justify-center shadow-sm hover:scale-105 transition-transform"
-          >
-            R
-          </button>
-          <button
-            type="button"
-            aria-label="Close navigation menu"
-            className="lg:hidden text-zinc-400 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
-            onClick={() => setMobileNavOpen(false)}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <nav className="flex-1 px-2.5 lg:px-0 space-y-1.5 overflow-y-auto w-full lg:flex lg:flex-col lg:items-center">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active =
-              page === item.id ||
-              (page === "ticket_detail" && item.id === "tickets") ||
-              (page === "student_ticket_detail" && item.id === "my_tickets");
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={item.label}
-                aria-label={item.label}
-                onClick={() => navigate(item.id)}
-                className={`relative w-full lg:w-11 lg:h-11 flex items-center lg:justify-center gap-2.5 px-3 lg:px-0 py-2.5 lg:py-0 rounded-xl text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                  active
-                    ? "bg-[#1D4ED8] text-white shadow-md shadow-blue-600/25"
-                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100"
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px] shrink-0" />
-                <span className="lg:hidden">{item.label}</span>
-                {item.id === "review" && pendingApprovals.length > 0 && (
-                  <span className="lg:absolute lg:-top-1 lg:-right-1 ml-auto lg:ml-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-900">
-                    {pendingApprovals.length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="px-3 lg:px-0 pt-3 mt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex flex-col items-stretch lg:items-center gap-2 w-full">
-          <div
-            title={systemStatus?.portalOutage ? "Portal Outage" : "Portal Normal"}
-            className="flex items-center justify-center lg:justify-center gap-1.5 text-[11px] text-zinc-500"
-          >
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                systemStatus?.portalOutage ? "bg-rose-500 animate-pulse" : "bg-emerald-500"
-              }`}
-            />
-            <span className="lg:hidden">
-              {systemStatus?.portalOutage ? "Portal Outage" : "Portal Normal"}
-            </span>
+        <div className="flex flex-col min-h-0 flex-1">
+          {/* Brand Wordmark */}
+          <div className="flex items-center justify-between mb-8 px-1">
+            <button
+              type="button"
+              onClick={() => navigate(getDefaultPageForRole(user.role))}
+              className="flex items-center gap-2 group"
+            >
+              <span className="text-[22px] font-extrabold tracking-tight text-[#141417] dark:text-white">
+                Resolve<span className="text-zinc-400 dark:text-zinc-500">AI</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              className="lg:hidden text-zinc-400 hover:text-zinc-600 rounded-lg p-1"
+              onClick={() => setMobileNavOpen(false)}
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Sign out"
-            aria-label="Sign out"
-            className="w-full lg:w-10 lg:h-10 flex items-center justify-center gap-2 text-xs font-medium text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl py-2 lg:py-0 border border-zinc-200/80 dark:border-zinc-800 transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            <span className="lg:hidden">Sign out</span>
-          </button>
+          {/* Primary Navigation */}
+          <nav className="space-y-1 overflow-y-auto pr-1 flex-1">
+            {mainNavItems.map((item) => {
+              const Icon = item.icon;
+              const active =
+                page === item.id ||
+                (page === "ticket_detail" && item.id === "tickets") ||
+                (page === "student_ticket_detail" && item.id === "my_tickets");
+              const label = item.id === "overview" ? "Dashboard" : item.label;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigate(item.id)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13.5px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
+                    active
+                      ? "font-semibold text-[#141417] dark:text-white bg-zinc-100/90 dark:bg-zinc-800/80"
+                      : "font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                  }`}
+                >
+                  <Icon
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      active ? "text-[#141417] dark:text-white" : "text-zinc-400 dark:text-zinc-500"
+                    }`}
+                  />
+                  <span className="truncate">{label}</span>
+                  {item.id === "review" && pendingApprovals.length > 0 && (
+                    <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1C1D20] text-white dark:bg-white dark:text-zinc-900">
+                      {pendingApprovals.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Feature Card + Utility Links */}
+        <div className="pt-4 space-y-4">
+          {/* Dark Matte Feature Card (matches reference "Upgrade To Pro" card — 100% real actions!) */}
+          <div className="hero-charcoal rounded-[20px] p-4 text-white text-center shadow-lg shadow-zinc-900/15">
+            <div className="relative z-10 space-y-2">
+              <div className="text-[13px] font-semibold tracking-tight">
+                {isStudent ? "Need Help Fast?" : "Guided Demo"}
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                {isStudent
+                  ? "Submit a request and track replies in real time."
+                  : "Walk through all 5 live triage cases step by step."}
+              </p>
+              <button
+                type="button"
+                onClick={() => (isStudent ? navigate("raise") : setGuidedOpen(true))}
+                className="w-full mt-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#6E7077] hover:bg-[#80828A] text-white text-xs font-medium transition-colors"
+              >
+                {isStudent ? (
+                  <>
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    Raise Ticket
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3 h-3 fill-current" />
+                    Start Tour
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Utility Links: Settings, Help Center, Log out */}
+          <div className="space-y-0.5 pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
+            {canAccessPage("settings", user.role) && (
+              <button
+                type="button"
+                onClick={() => navigate("settings")}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
+                  page === "settings"
+                    ? "text-[#141417] dark:text-white bg-zinc-100 dark:bg-zinc-800"
+                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                }`}
+              >
+                <Settings className="w-[17px] h-[17px]" />
+                Settings
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate("kb")}
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
+                page === "kb"
+                  ? "text-[#141417] dark:text-white bg-zinc-100 dark:bg-zinc-800"
+                  : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+              }`}
+            >
+              <HelpCircle className="w-[17px] h-[17px]" />
+              Help Center
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/70 dark:hover:bg-rose-500/10 transition-colors"
+            >
+              <LogOut className="w-[17px] h-[17px]" />
+              Log out
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* Main Content */}
+      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Top Header with Centered Pill Tabs */}
-        <header className="sticky top-0 z-20 h-16 bg-white/90 dark:bg-zinc-950/90 backdrop-blur border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between gap-4">
+        {/* Clean Minimal Top Header (matches reference) */}
+        <header className="sticky top-0 z-20 bg-[#EFEFF1]/90 dark:bg-[#0D0D0F]/90 backdrop-blur-md px-4 sm:px-8 pt-5 pb-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open navigation menu"
-              className="lg:hidden text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
+              className="lg:hidden p-2 rounded-full bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 shadow-sm border border-zinc-200/70 dark:border-zinc-800"
               onClick={() => setMobileNavOpen(true)}
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm font-semibold truncate lg:hidden">{activeNavLabel}</h1>
+            <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-[#1A1A1E] dark:text-white truncate">
+              {activeNavLabel}
+            </h1>
+            {systemStatus?.portalOutage && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                Outage
+              </span>
+            )}
           </div>
 
-          {/* Centered Quick Pill Tabs (desktop) */}
-          <div className="hidden lg:inline-flex items-center gap-1 bg-zinc-100/90 dark:bg-zinc-900 p-1 rounded-2xl border border-zinc-200/60 dark:border-zinc-800">
-            {(isStudent
-              ? navItems
-              : navItems.filter((n) => ["overview", "agent", "review", "safety"].includes(n.id))
-            ).map((tab) => {
-              const active =
-                page === tab.id ||
-                (page === "ticket_detail" && tab.id === "overview") ||
-                (page === "student_ticket_detail" && tab.id === "my_tickets");
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => navigate(tab.id)}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                    active
-                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm"
-                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Pill Search Bar */}
             {isStudent ? (
               <button
                 type="button"
                 onClick={() => navigate("raise")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full bg-[#1C1D20] hover:bg-black text-white dark:bg-white dark:text-zinc-900 transition-colors shadow-sm"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
                 Raise a Ticket
@@ -517,96 +555,91 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-400 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                className="hidden sm:inline-flex items-center gap-2 w-56 md:w-64 px-4 py-2 text-xs text-zinc-500 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
                 title="Open Command Palette (Ctrl+K)"
               >
-                <Search className="w-3.5 h-3.5" />
-                <span>Quick jump...</span>
-                <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700">
-                  ⌘K
-                </kbd>
+                <Search className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Search...</span>
+                <kbd className="ml-auto text-[10px] font-mono text-zinc-400">⌘K</kbd>
               </button>
             )}
 
-            <span className="hidden md:inline text-xs text-zinc-400">{todayLabel}</span>
-
+            {/* Theme toggle circle */}
             <button
               type="button"
               aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
               onClick={() => setDark((d) => !d)}
-              className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors shadow-sm"
               title="Toggle light/dark theme"
             >
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            {/* Notification Bell Circle */}
             {!isStudent && (
-            <div className="relative">
-              <button
-                type="button"
-                aria-label={`Notifications (${pendingApprovals.length} pending approvals)`}
-                onClick={() => {
-                  setNotifOpen((o) => !o);
-                  setProfileOpen(false);
-                }}
-                className="relative p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                title="Pending approvals"
-              >
-                <Bell className="w-4 h-4" />
-                {pendingApprovals.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1 right-1" />
-                )}
-              </button>
-              {notifOpen && (
-                <div className="absolute right-0 mt-2 w-72 card p-3 z-30 shadow-lg animate-fade-in">
-                  <div className="text-xs font-semibold mb-2">
-                    Pending Approvals ({pendingApprovals.length})
-                  </div>
-                  {pendingApprovals.length === 0 ? (
-                    <p className="text-xs text-zinc-400 py-2">All caught up.</p>
-                  ) : (
-                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                      {pendingApprovals.map((p) => (
-                        <button
-                          key={p.output.ticketId}
-                          type="button"
-                          onClick={() => openTicket(p.output.ticketId)}
-                          className="w-full text-left p-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs"
-                        >
-                          <div className="font-mono font-semibold">{p.output.ticketId}</div>
-                          <div className="text-zinc-500 truncate">{p.output.proposedAction}</div>
-                        </button>
-                      ))}
-                    </div>
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label={`Notifications (${pendingApprovals.length} pending approvals)`}
+                  onClick={() => {
+                    setNotifOpen((o) => !o);
+                    setProfileOpen(false);
+                  }}
+                  className="relative w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors shadow-sm"
+                  title="Pending approvals"
+                >
+                  <Bell className="w-4 h-4" />
+                  {pendingApprovals.length > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-2" />
                   )}
-                </div>
-              )}
-            </div>
+                </button>
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-72 card p-3.5 z-30 shadow-xl animate-fade-in">
+                    <div className="text-xs font-semibold mb-2">
+                      Pending Approvals ({pendingApprovals.length})
+                    </div>
+                    {pendingApprovals.length === 0 ? (
+                      <p className="text-xs text-zinc-400 py-2">All caught up.</p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                        {pendingApprovals.map((p) => (
+                          <button
+                            key={p.output.ticketId}
+                            type="button"
+                            onClick={() => openTicket(p.output.ticketId)}
+                            className="w-full text-left p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition-colors"
+                          >
+                            <div className="font-mono font-semibold">{p.output.ticketId}</div>
+                            <div className="text-zinc-500 truncate">{p.output.proposedAction}</div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
-            <div className="relative pl-2 border-l border-zinc-200 dark:border-zinc-800">
+            {/* User Avatar Chip */}
+            <div className="relative">
               <button
                 type="button"
                 onClick={() => {
                   setProfileOpen((o) => !o);
                   setNotifOpen(false);
                 }}
-                className="flex items-center gap-2 rounded-lg p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                aria-label="Account menu"
+                className="w-9 h-9 rounded-full bg-[#1C1D20] dark:bg-white text-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center shadow-sm hover:scale-105 transition-transform"
               >
-                <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center">
-                  {getInitials(user.name)}
-                </div>
-                <span className="hidden md:inline text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  {user.name}
-                </span>
+                {getInitials(user.name)}
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-60 card p-3 z-30 shadow-lg animate-fade-in space-y-2">
+                <div className="absolute right-0 mt-2 w-60 card p-3.5 z-30 shadow-xl animate-fade-in space-y-2.5">
                   <div>
                     <div className="text-xs font-semibold">{user.name}</div>
                     <div className="text-[11px] text-zinc-500 truncate">{user.email}</div>
-                    <span className="inline-block mt-1.5 text-[10px] font-medium uppercase tracking-wide px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                    <span className="inline-block mt-1.5 text-[10px] font-medium uppercase tracking-wide px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                       {user.role}
                     </span>
                   </div>
@@ -614,10 +647,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg px-2.5 py-1.5 transition-colors"
+                      className="w-full flex items-center gap-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl px-2.5 py-1.5 transition-colors"
                     >
                       <LogOut className="w-3.5 h-3.5" />
-                      Sign out
+                      Log out
                     </button>
                   </div>
                 </div>
@@ -628,18 +661,18 @@ export default function App() {
 
         <main
           key={page + (selectedTicketId || "")}
-          className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 animate-fade-in"
+          className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-8 pb-8 pt-2 animate-fade-in"
         >
           {apiError && (
             <div
               role="alert"
-              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 px-4 py-3 text-xs"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 px-4 py-3 text-xs"
             >
               <span>{apiError}</span>
               <button
                 type="button"
                 onClick={() => refreshAll()}
-                className="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-md bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-500/40 hover:bg-rose-100/50"
+                className="inline-flex items-center gap-1 font-semibold px-3 py-1 rounded-full bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-500/40 hover:bg-rose-100/50"
               >
                 <RefreshCw className="w-3 h-3" />
                 Retry
@@ -648,113 +681,112 @@ export default function App() {
           )}
 
           <Suspense fallback={<PageSkeleton />}>
-
-          {!canAccessPage(page, user.role) ? (
-            <div className="card p-10 text-center space-y-2 max-w-md mx-auto mt-10">
-              <div className="text-3xl font-bold text-rose-600">403</div>
-              <h2 className="text-base font-semibold">Access Restricted</h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Your current role (<span className="font-mono font-semibold">{user.role}</span>) does not have permission to view this page.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate(getDefaultPageForRole(user.role))}
-                className="mt-3 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg"
-              >
-                Return to {isStudent ? "Home" : "Overview"}
-              </button>
-            </div>
-          ) : (
-            <>
-              {page === "home" && isStudent && (
-                <StudentHomeView
-                  user={user}
-                  tickets={tickets}
-                  portalOutage={Boolean(systemStatus?.portalOutage)}
-                  activeIncident={activeIncident}
-                  onRaiseTicket={() => navigate("raise")}
-                  onViewAll={() => navigate("my_tickets")}
-                  onOpenTicket={openTicket}
-                />
-              )}
-              {page === "raise" && isStudent && (
-                <RaiseTicketView
-                  onSubmitTicket={handleStudentSubmit}
-                  onOpenTicket={openTicket}
-                />
-              )}
-              {page === "my_tickets" && isStudent && (
-                <MyTicketsView
-                  tickets={tickets}
-                  onOpenTicket={openTicket}
-                  onRaiseTicket={() => navigate("raise")}
-                />
-              )}
-              {page === "student_ticket_detail" && isStudent && selectedTicketId && (
-                <StudentTicketDetailView
-                  ticketId={selectedTicketId}
-                  onBack={() => navigate("my_tickets")}
-                  onUpdated={refreshAll}
-                />
-              )}
-              {page === "overview" && !isStudent && (
-                <OverviewView
-                  analytics={analytics}
-                  tickets={tickets}
-                  demos={demos}
-                  activeIncident={activeIncident}
-                  onPostIncidentUpdate={handlePostIncidentUpdate}
-                  onResolveIncident={handleResolveIncident}
-                  onRunDemo={handleRunDemo}
-                  onOpenTicket={openTicket}
-                  onNavigate={navigate}
-                  onStartGuidedDemo={() => setGuidedOpen(true)}
-                />
-              )}
-              {page === "flip" && <FlipFactView />}
-              {page === "tickets" && (
-                <TicketsView
-                  tickets={tickets}
-                  kb={kb}
-                  globalSearch={globalSearch}
-                  onCreateTicket={handleCreateTicket}
-                  onOpenTicket={openTicket}
-                />
-              )}
-              {page === "ticket_detail" && selectedTicketId && (
-                <TicketDetailView
-                  ticketId={selectedTicketId}
-                  kb={kb}
-                  onBack={() => navigate("tickets")}
-                  onReviewed={refreshAll}
-                />
-              )}
-              {page === "agent" && <AiAgentView onCreateTicket={handleCreateTicket} />}
-              {page === "kb" && <KbView kb={kb} />}
-              {page === "review" && (
-                <ReviewQueueView
-                  tickets={tickets}
-                  onReview={handleReview}
-                  onOpenTicket={openTicket}
-                />
-              )}
-              {page === "analytics" && <AnalyticsPageView analytics={analytics} />}
-              {page === "workflow" && <WorkflowView kb={kb} />}
-              {page === "safety" && <SafetyArenaView />}
-              {page === "tests" && <TestsView />}
-              {page === "settings" && (
-                <SettingsView
-                  health={health}
-                  systemStatus={systemStatus}
-                  dark={dark}
-                  onToggleTheme={() => setDark((d) => !d)}
-                  onToggleOutage={handleToggleOutage}
-                  onToggleFallback={user.role === "admin" ? handleToggleFallback : null}
-                  onResetStore={user.role === "admin" ? handleResetStore : null}
-                />
-              )}
-            </>
-          )}
+            {!canAccessPage(page, user.role) ? (
+              <div className="card p-10 text-center space-y-2 max-w-md mx-auto mt-10">
+                <div className="text-3xl font-bold text-rose-600">403</div>
+                <h2 className="text-base font-semibold">Access Restricted</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Your current role (<span className="font-mono font-semibold">{user.role}</span>) does not have permission to view this page.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate(getDefaultPageForRole(user.role))}
+                  className="mt-3 text-xs font-medium bg-[#1C1D20] hover:bg-black text-white px-5 py-2.5 rounded-full"
+                >
+                  Return to {isStudent ? "Home" : "Dashboard"}
+                </button>
+              </div>
+            ) : (
+              <>
+                {page === "home" && isStudent && (
+                  <StudentHomeView
+                    user={user}
+                    tickets={tickets}
+                    portalOutage={Boolean(systemStatus?.portalOutage)}
+                    activeIncident={activeIncident}
+                    onRaiseTicket={() => navigate("raise")}
+                    onViewAll={() => navigate("my_tickets")}
+                    onOpenTicket={openTicket}
+                  />
+                )}
+                {page === "raise" && isStudent && (
+                  <RaiseTicketView
+                    onSubmitTicket={handleStudentSubmit}
+                    onOpenTicket={openTicket}
+                  />
+                )}
+                {page === "my_tickets" && isStudent && (
+                  <MyTicketsView
+                    tickets={tickets}
+                    onOpenTicket={openTicket}
+                    onRaiseTicket={() => navigate("raise")}
+                  />
+                )}
+                {page === "student_ticket_detail" && isStudent && selectedTicketId && (
+                  <StudentTicketDetailView
+                    ticketId={selectedTicketId}
+                    onBack={() => navigate("my_tickets")}
+                    onUpdated={refreshAll}
+                  />
+                )}
+                {page === "overview" && !isStudent && (
+                  <OverviewView
+                    analytics={analytics}
+                    tickets={tickets}
+                    demos={demos}
+                    activeIncident={activeIncident}
+                    onPostIncidentUpdate={handlePostIncidentUpdate}
+                    onResolveIncident={handleResolveIncident}
+                    onRunDemo={handleRunDemo}
+                    onOpenTicket={openTicket}
+                    onNavigate={navigate}
+                    onStartGuidedDemo={() => setGuidedOpen(true)}
+                  />
+                )}
+                {page === "flip" && <FlipFactView />}
+                {page === "tickets" && (
+                  <TicketsView
+                    tickets={tickets}
+                    kb={kb}
+                    globalSearch={globalSearch}
+                    onCreateTicket={handleCreateTicket}
+                    onOpenTicket={openTicket}
+                  />
+                )}
+                {page === "ticket_detail" && selectedTicketId && (
+                  <TicketDetailView
+                    ticketId={selectedTicketId}
+                    kb={kb}
+                    onBack={() => navigate("tickets")}
+                    onReviewed={refreshAll}
+                  />
+                )}
+                {page === "agent" && <AiAgentView onCreateTicket={handleCreateTicket} />}
+                {page === "kb" && <KbView kb={kb} />}
+                {page === "review" && (
+                  <ReviewQueueView
+                    tickets={tickets}
+                    onReview={handleReview}
+                    onOpenTicket={openTicket}
+                  />
+                )}
+                {page === "analytics" && <AnalyticsPageView analytics={analytics} />}
+                {page === "workflow" && <WorkflowView kb={kb} />}
+                {page === "safety" && <SafetyArenaView />}
+                {page === "tests" && <TestsView />}
+                {page === "settings" && (
+                  <SettingsView
+                    health={health}
+                    systemStatus={systemStatus}
+                    dark={dark}
+                    onToggleTheme={() => setDark((d) => !d)}
+                    onToggleOutage={handleToggleOutage}
+                    onToggleFallback={user.role === "admin" ? handleToggleFallback : null}
+                    onResetStore={user.role === "admin" ? handleResetStore : null}
+                  />
+                )}
+              </>
+            )}
           </Suspense>
         </main>
       </div>

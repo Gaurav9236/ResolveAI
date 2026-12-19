@@ -115,8 +115,22 @@ export default function SettingsView({
             <Database className="w-4 h-4 text-indigo-600" />
             Data Persistence &amp; Backend Status
           </h3>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30">
-            {health?.store?.persisted !== false ? "Auto-Saved to Disk" : "In-Memory Only"}
+          <span
+            className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
+              health?.storeMode === "mongo"
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30"
+                : health?.storeMode === "memory-fallback"
+                ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
+                : "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
+            }`}
+          >
+            {health?.storeMode === "mongo"
+              ? "MongoDB Connected"
+              : health?.storeMode === "memory-fallback"
+              ? "memory-fallback"
+              : health?.store?.persisted
+              ? "JSON File Store"
+              : "In-Memory"}
           </span>
         </div>
         <div className="flex justify-between">

@@ -34,9 +34,18 @@ import { resolveDemoCase, listDemoCases } from "./demoCases.js";
 import { runSelfTests } from "./selfTestRunner.js";
 import {
   loginUser,
+  registerStudent,
+  registerStaffWithInvite,
+  createStaffUser,
+  changeUserPassword,
+  adminSetUserActive,
+  adminResetUserPassword,
+  listAllUsers,
   getSessionFromHeader,
   logoutToken,
+  logoutAllUserSessions,
   listDemoAccountsInfo,
+  areDemoAccountsAllowed,
   requireRole,
   ensureSeedUsers,
 } from "./auth.js";
@@ -117,7 +126,32 @@ export function createApp() {
   app.get(
     "/api/auth/demo-accounts",
     asyncHandler(async (_req, res) => {
-      res.json({ accounts: await listDemoAccountsInfo() });
+      const allowed = areDemoAccountsAllowed();
+      res.json({
+        allowDemoAccounts: allowed,
+        accounts: allowed ? await listDemoAccountsInfo() : [],
+      });
+    })
+  );
+
+  app.post(
+    "/api/auth/register",
+    loginLimiter,
+    asyncHandler(async (req, res) => {
+      // NEVER accept role from request body; registerStudent always creates "student"
+      const { name, email, password } = req.body || {};
+      const result = await registerStudent({ name, email, password });
+      return res.status(201).json(result);
+    })
+  );
+
+  app.post(
+    "/api/auth/register-staff",
+    loginLimiter,
+    asyncHandler(async (req, res) => {
+      const { name, email, password, inviteCode } = req.body || {};
+      const result = await registerStaffWithInvite({ name, email, password, inviteCode });
+      return res.status(201).json(result);
     })
   );
 
@@ -160,6 +194,79 @@ export function createApp() {
     asyncHandler(async (req, res) => {
       await logoutToken(req.headers.authorization);
       return res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    "/api/auth/logout-all",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const revoked = await logoutAllUserSessions(req.auth.user.id);
+      return res.json({ ok: true, revokedSessions: revoked });
+    })
+  );
+
+  app.post(
+    "/api/auth/change-password",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const { currentPassword, newPassword } = req.body || {};
+      const user = await changeUserPassword(req.auth.user.id, currentPassword, newPassword);
+      return res.json({ ok: true, user });
+    })
+  );
+
+  // --- Admin User Management Endpoints ---
+  app.get(
+    "/api/admin/users",
+    requireRole("admin"),
+    asyncHandler(async (_req, res) => {
+      const users = await listAllUsers();
+      return res.json({ users });
+    })
+  );
+
+  app.post(
+    "/api/admin/users",
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const { name, email, role, tempPassword } = req.body || {};
+      const user = await createStaffUser({ name, email, role, tempPassword });
+      return res.status(201).json({ user });
+    })
+  );
+
+  app.post(
+    "/api/admin/users/:id/deactivate",
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      if (req.params.id === req.auth.user.id) {
+        return res.status(400).json({ error: "You cannot deactivate your own admin account." });
+      }
+      const user = await adminSetUserActive(req.params.id, false);
+      if (!user) return res.status(404).json({ error: "User not found." });
+      return res.json({ user });
+    })
+  );
+
+  app.post(
+    "/api/admin/users/:id/activate",
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const user = await adminSetUserActive(req.params.id, true);
+      if (!user) return res.status(404).json({ error: "User not found." });
+      return res.json({ user });
+    })
+  );
+
+  app.post(
+    "/api/admin/users/:id/reset-password",
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const { tempPassword } = req.body || {};
+      const user = await adminResetUserPassword(req.params.id, tempPassword);
+      if (!user) return res.status(404).json({ error: "User not found." });
+      return res.json({ user });
     })
   );
 

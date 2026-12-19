@@ -12,6 +12,7 @@ import {
   FlaskConical,
   Settings,
   ShieldAlert,
+  Users,
 } from "lucide-react";
 
 /**
@@ -45,6 +46,7 @@ export const ROLE_NAV = {
     { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "workflow", label: "Workflow", icon: GitBranch },
     { id: "safety", label: "Safety Arena", icon: ShieldAlert },
+    { id: "users", label: "Users", icon: Users },
     { id: "tests", label: "Tests", icon: FlaskConical },
     { id: "settings", label: "Settings", icon: Settings },
   ],

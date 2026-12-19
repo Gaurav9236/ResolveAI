@@ -36,6 +36,7 @@ const AnalyticsPageView = lazy(() => import("./components/AnalyticsPageView.jsx"
 const WorkflowView = lazy(() => import("./components/WorkflowView.jsx"));
 const SafetyArenaView = lazy(() => import("./components/SafetyArenaView.jsx"));
 const TestsView = lazy(() => import("./components/TestsView.jsx"));
+const AdminUsersView = lazy(() => import("./components/AdminUsersView.jsx"));
 const SettingsView = lazy(() => import("./components/SettingsView.jsx"));
 
 function PageSkeleton() {
@@ -204,6 +205,36 @@ export default function App() {
     showToast(`Welcome back, ${res.user.name}.`);
   }
 
+  async function handleRegister(name, email, password) {
+    const res = await api.register(name, email, password);
+    setTickets([]);
+    setAnalytics(null);
+    setDemos([]);
+    setSelectedTicketId(null);
+    setStoredToken(res.token);
+    setUser(res.user);
+    setPage(getDefaultPageForRole(res.user.role));
+    showToast(`Account created — welcome, ${res.user.name}.`);
+  }
+
+  async function handleLogoutAll() {
+    try {
+      await api.logoutAll();
+    } catch {
+      // ignore
+    }
+    setStoredToken("");
+    setUser(null);
+    setTickets([]);
+    setAnalytics(null);
+    setDemos([]);
+    setProfileOpen(false);
+    setNotifOpen(false);
+    setSelectedTicketId(null);
+    setPage("overview");
+    showToast("Signed out from all devices.");
+  }
+
   async function handleLogout() {
     try {
       await api.logout();
@@ -329,6 +360,7 @@ export default function App() {
         )}
         <LoginView
           onLogin={handleLogin}
+          onRegister={handleRegister}
           dark={dark}
           onToggleTheme={() => setDark((d) => !d)}
         />
@@ -643,7 +675,7 @@ export default function App() {
                       {user.role}
                     </span>
                   </div>
-                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-1">
                     <button
                       type="button"
                       onClick={handleLogout}
@@ -651,6 +683,14 @@ export default function App() {
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Log out
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLogoutAll}
+                      className="w-full flex items-center gap-2 text-[11px] font-medium text-zinc-500 hover:text-rose-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl px-2.5 py-1.5 transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Sign out everywhere
                     </button>
                   </div>
                 </div>
@@ -773,6 +813,7 @@ export default function App() {
                 {page === "analytics" && <AnalyticsPageView analytics={analytics} />}
                 {page === "workflow" && <WorkflowView kb={kb} />}
                 {page === "safety" && <SafetyArenaView />}
+                {page === "users" && <AdminUsersView />}
                 {page === "tests" && <TestsView />}
                 {page === "settings" && (
                   <SettingsView

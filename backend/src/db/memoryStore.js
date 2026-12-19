@@ -298,6 +298,31 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
       return users.map((u) => ({ ...u }));
     },
 
+    async createUser(userRecord) {
+      const email = String(userRecord.email || "").trim().toLowerCase();
+      if (users.some((u) => u.email === email)) {
+        const err = new Error("An account with this email already exists.");
+        err.code = "DUPLICATE_EMAIL";
+        throw err;
+      }
+      const doc = {
+        active: true,
+        mustChangePassword: false,
+        ...userRecord,
+        email,
+        createdAt: new Date().toISOString(),
+      };
+      users.push(doc);
+      return { ...doc };
+    },
+
+    async updateUser(id, patch) {
+      const idx = users.findIndex((u) => u.id === id);
+      if (idx < 0) return null;
+      users[idx] = { ...users[idx], ...patch };
+      return { ...users[idx] };
+    },
+
     async createSession({ rawToken, userId, expiresAt }) {
       const tokenHash = sha256(rawToken);
       const expMs = expiresAt instanceof Date ? expiresAt.getTime() : Number(expiresAt);
@@ -323,6 +348,18 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
       const deleted = sessions.delete(tokenHash);
       if (deleted) persistAll();
       return deleted;
+    },
+
+    async deleteSessionsByUserId(userId) {
+      let count = 0;
+      for (const [k, v] of sessions.entries()) {
+        if (v.userId === userId) {
+          sessions.delete(k);
+          count++;
+        }
+      }
+      if (count > 0) persistAll();
+      return count;
     },
 
     async listIncidents() {

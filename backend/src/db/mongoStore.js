@@ -375,7 +375,37 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
 
     async listUsers() {
       assertConnected();
-      return models.User.find({}).lean();
+      return models.User.find({}).sort({ createdAt: -1 }).lean();
+    },
+
+    async createUser(userRecord) {
+      assertConnected();
+      const email = String(userRecord.email || "").trim().toLowerCase();
+      try {
+        const created = await models.User.create({
+          active: true,
+          mustChangePassword: false,
+          ...userRecord,
+          email,
+        });
+        return created.toObject();
+      } catch (err) {
+        if (err.code === 11000) {
+          const dup = new Error("An account with this email already exists.");
+          dup.code = "DUPLICATE_EMAIL";
+          throw dup;
+        }
+        throw err;
+      }
+    },
+
+    async updateUser(id, patch) {
+      assertConnected();
+      return models.User.findOneAndUpdate(
+        { id },
+        { $set: patch },
+        { returnDocument: "after" }
+      ).lean();
     },
 
     async createSession({ rawToken, userId, expiresAt }) {
@@ -404,6 +434,12 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       const tokenHash = sha256(rawToken);
       const res = await models.Session.deleteOne({ tokenHash });
       return res.deletedCount > 0;
+    },
+
+    async deleteSessionsByUserId(userId) {
+      assertConnected();
+      const res = await models.Session.deleteMany({ userId });
+      return res.deletedCount || 0;
     },
 
     async listIncidents() {

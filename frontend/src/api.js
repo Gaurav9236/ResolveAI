@@ -36,6 +36,12 @@ async function request(url, options = {}) {
 
 export const api = {
   // Auth
+  demoAccounts: () => request("/api/auth/demo-accounts"),
+  register: (name, email, password) =>
+    request("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ name, email, password }),
+    }),
   login: (email, password) =>
     request("/api/auth/login", {
       method: "POST",
@@ -43,6 +49,33 @@ export const api = {
     }),
   me: () => request("/api/auth/me"),
   logout: () => request("/api/auth/logout", { method: "POST" }),
+  logoutAll: () => request("/api/auth/logout-all", { method: "POST" }),
+  changePassword: (currentPassword, newPassword) =>
+    request("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  // Admin Users
+  listAdminUsers: () => request("/api/admin/users"),
+  createAdminUser: (payload) =>
+    request("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deactivateUser: (id) =>
+    request(`/api/admin/users/${encodeURIComponent(id)}/deactivate`, {
+      method: "POST",
+    }),
+  activateUser: (id) =>
+    request(`/api/admin/users/${encodeURIComponent(id)}/activate`, {
+      method: "POST",
+    }),
+  resetUserPassword: (id, tempPassword) =>
+    request(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ tempPassword }),
+    }),
 
   // Core
   health: () => request("/api/health"),

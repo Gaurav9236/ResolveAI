@@ -96,6 +96,8 @@ const userSchema = new Schema(
     role: { type: String, enum: ["student", "reviewer", "admin"], required: true },
     salt: { type: String, required: true },
     passwordHash: { type: String, required: true },
+    active: { type: Boolean, default: true },
+    mustChangePassword: { type: Boolean, default: false },
   },
   {
     collection: "users",

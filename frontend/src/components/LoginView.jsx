@@ -10,45 +10,13 @@ import {
   Sun,
   Moon,
   ArrowRight,
-  UserCheck,
-  Shield,
-  GraduationCap,
   Lock,
   BookOpen,
+  Info,
+  Check,
+  X,
 } from "lucide-react";
-
-const DEMO_ACCOUNTS = [
-  {
-    id: "reviewer",
-    label: "Reviewer",
-    name: "Aanya Sharma",
-    email: "reviewer@resolveai.edu",
-    password: "Resolve@2026",
-    icon: UserCheck,
-    desc: "Review queue, escalations, analytics & AI triage trace.",
-    landing: "Dashboard & Review Queue",
-  },
-  {
-    id: "admin",
-    label: "Admin",
-    name: "Rohan Verma",
-    email: "admin@resolveai.edu",
-    password: "Admin@2026",
-    icon: Shield,
-    desc: "Full access including Safety Arena, tests & outage toggle.",
-    landing: "Full Operations Console",
-  },
-  {
-    id: "student",
-    label: "Student",
-    name: "Meera Patel",
-    email: "student@resolveai.edu",
-    password: "Student@2026",
-    icon: GraduationCap,
-    desc: "Raise tickets, reply to follow-ups & track status cleanly.",
-    landing: "Student Support Home",
-  },
-];
+import { api } from "../api.js";
 
 const PIPELINE_STEPS = [
   {
@@ -85,17 +53,42 @@ const PIPELINE_STEPS = [
   },
 ];
 
-export default function LoginView({ onLogin, dark, onToggleTheme }) {
-  const [selectedRole, setSelectedRole] = useState("reviewer");
-  const [email, setEmail] = useState("reviewer@resolveai.edu");
-  const [password, setPassword] = useState("Resolve@2026");
+export default function LoginView({ onLogin, onRegister, dark, onToggleTheme }) {
+  const [tab, setTab] = useState("signin"); // "signin" | "register"
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Dev-only demo accounts fetched from server (empty in production or when ALLOW_DEMO_ACCOUNTS=false)
+  const [allowDemo, setAllowDemo] = useState(false);
+  const [demoAccounts, setDemoAccounts] = useState([]);
+
   const [activeStep, setActiveStep] = useState(0);
   const [pausedCycle, setPausedCycle] = useState(false);
 
-  // Subtle auto-cycle through pipeline stages on the left preview panel
+  useEffect(() => {
+    let mounted = true;
+    api
+      .demoAccounts()
+      .then((res) => {
+        if (!mounted) return;
+        setAllowDemo(Boolean(res.allowDemoAccounts));
+        setDemoAccounts(Array.isArray(res.accounts) ? res.accounts : []);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setAllowDemo(false);
+        setDemoAccounts([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (pausedCycle) return;
     const timer = setInterval(() => {
@@ -104,37 +97,56 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
     return () => clearInterval(timer);
   }, [pausedCycle]);
 
-  const activeAccount =
-    DEMO_ACCOUNTS.find((a) => a.id === selectedRole) || DEMO_ACCOUNTS[0];
   const currentPipeline = PIPELINE_STEPS[activeStep];
   const StepIcon = currentPipeline.icon;
 
-  async function submitCredentials(nextEmail, nextPassword) {
-    setError("");
-    setBusy(true);
-    try {
-      await onLogin(nextEmail.trim(), nextPassword);
-    } catch (err) {
-      setError(err.message || "Sign in failed. Check backend server on port 3001.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Live password requirements for Create Account tab
+  const pwChecks = [
+    { label: "At least 10 characters", ok: password.length >= 10 },
+    { label: "Contains a letter (A-Z)", ok: /[A-Za-z]/.test(password) },
+    { label: "Contains a number (0-9)", ok: /\d/.test(password) },
+  ];
+  const allPwOk = pwChecks.every((c) => c.ok);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    if (!email.trim() || !password) {
-      setError("Please enter both email and password.");
-      return;
-    }
-    submitCredentials(email, password);
-  }
-
-  function pickAccount(acc) {
-    setSelectedRole(acc.id);
-    setEmail(acc.email);
-    setPassword(acc.password);
     setError("");
+
+    if (tab === "signin") {
+      if (!email.trim() || !password) {
+        setError("Please enter both email and password.");
+        return;
+      }
+      setBusy(true);
+      try {
+        await onLogin(email.trim(), password);
+      } catch (err) {
+        setError(err.message || "Invalid email or password.");
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      if (name.trim().length < 2 || name.trim().length > 60) {
+        setError("Name must be between 2 and 60 characters.");
+        return;
+      }
+      if (!email.trim()) {
+        setError("Please enter a valid email address.");
+        return;
+      }
+      if (!allPwOk) {
+        setError("Please satisfy all password requirements below.");
+        return;
+      }
+      setBusy(true);
+      try {
+        await onRegister(name.trim(), email.trim(), password);
+      } catch (err) {
+        setError(err.message || "Unable to create account with these details.");
+      } finally {
+        setBusy(false);
+      }
+    }
   }
 
   return (
@@ -142,7 +154,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
       <div className="w-full max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* LEFT: Interactive Matte Charcoal Showcase Panel */}
         <div className="hidden lg:flex lg:col-span-6 hero-charcoal rounded-[28px] p-10 text-white flex-col justify-between shadow-2xl shadow-zinc-900/20">
-          {/* Subtle ambient radial light */}
           <div
             className="absolute inset-0 pointer-events-none opacity-60"
             style={{
@@ -151,7 +162,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
             }}
           />
 
-          {/* Brand header */}
           <div className="relative z-10 flex items-center justify-between">
             <div className="text-2xl font-extrabold tracking-tight">
               Resolve<span className="text-zinc-400">AI</span>
@@ -162,7 +172,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
             </span>
           </div>
 
-          {/* Center Interactive Hero & Pipeline Preview */}
           <div className="relative z-10 space-y-6 my-auto py-8">
             <div>
               <h1 className="text-[36px] font-semibold tracking-tight leading-[1.12]">
@@ -173,7 +182,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
               </p>
             </div>
 
-            {/* Interactive Mini Pipeline Card */}
             <div
               className="rounded-[22px] bg-white/[0.06] border border-white/10 backdrop-blur-md p-5 space-y-4 animate-float"
               onMouseEnter={() => setPausedCycle(true)}
@@ -188,7 +196,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
                 </span>
               </div>
 
-              {/* Clickable Stage Pills */}
               <div className="grid grid-cols-4 gap-1.5">
                 {PIPELINE_STEPS.map((st, idx) => {
                   const Icon = st.icon;
@@ -211,7 +218,6 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
                 })}
               </div>
 
-              {/* Active Stage Details */}
               <div
                 key={currentPipeline.id}
                 className="rounded-2xl bg-black/30 border border-white/10 p-4 animate-fade-in space-y-2"
@@ -233,15 +239,9 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
               </div>
             </div>
 
-            {/* Selected Role Preview Strip */}
-            <div className="flex items-center justify-between rounded-2xl bg-white/[0.05] border border-white/10 px-4 py-3 text-xs">
-              <div>
-                <div className="text-zinc-400 text-[10.5px] uppercase tracking-wide">
-                  Signing in as {activeAccount.label}
-                </div>
-                <div className="font-medium text-white mt-0.5">{activeAccount.landing}</div>
-              </div>
+            <div className="flex items-center gap-2 text-xs text-zinc-300">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Scrypt-salted passwords · SHA-256 session tokens · Role-isolated tickets</span>
             </div>
           </div>
 
@@ -251,16 +251,15 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
           </div>
         </div>
 
-        {/* RIGHT: Clean Elevated Sign-In Card */}
+        {/* RIGHT: Clean Sign-In / Create Account Card */}
         <div className="lg:col-span-6 bg-white dark:bg-[#17171a] rounded-[28px] border border-zinc-200/70 dark:border-zinc-800 shadow-[0_8px_30px_rgba(24,24,27,0.05)] p-6 sm:p-10 flex flex-col justify-between">
-          {/* Top utility row */}
           <div className="flex items-center justify-between">
             <div className="lg:hidden text-xl font-extrabold tracking-tight">
               Resolve<span className="text-zinc-400">AI</span>
             </div>
             <div className="hidden lg:flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
               <Lock className="w-3.5 h-3.5" />
-              Scrypt-verified session
+              Protected session
             </div>
             <button
               type="button"
@@ -272,110 +271,153 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
             </button>
           </div>
 
-          {/* Sign-In Form Container */}
-          <div className="w-full max-w-[420px] mx-auto my-8 animate-fade-in">
-            <h2 className="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-              Welcome back
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5">
-              Choose a demo role below or enter your ResolveAI credentials.
-            </p>
-
-            {/* Interactive Demo Role Cards */}
-            <div className="mt-6">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
-                Quick Demo Accounts
-              </div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {DEMO_ACCOUNTS.map((acc) => {
-                  const Icon = acc.icon;
-                  const active = selectedRole === acc.id;
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => pickAccount(acc)}
-                      className={`group relative text-left p-3 rounded-2xl border transition-all duration-200 ${
-                        active
-                          ? "bg-[#1C1D20] text-white border-[#1C1D20] dark:bg-white dark:text-zinc-900 dark:border-white shadow-md scale-[1.02]"
-                          : "bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <Icon
-                          className={`w-4 h-4 ${
-                            active
-                              ? "text-white dark:text-zinc-900"
-                              : "text-zinc-500 group-hover:text-zinc-900 dark:group-hover:text-white"
-                          }`}
-                        />
-                        {active && (
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 dark:bg-emerald-500" />
-                        )}
-                      </div>
-                      <div className="text-xs font-semibold">{acc.label}</div>
-                      <div
-                        className={`text-[10px] truncate mt-0.5 ${
-                          active ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-400"
-                        }`}
-                      >
-                        {acc.name.split(" ")[0]}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-2.5 min-h-[18px]">
-                {activeAccount.desc}
-              </p>
+          <div className="w-full max-w-[420px] mx-auto my-6 animate-fade-in">
+            {/* Tabs: Sign in | Create account */}
+            <div className="grid grid-cols-2 p-1 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("signin");
+                  setError("");
+                  setShowForgot(false);
+                }}
+                className={`py-2 rounded-full text-xs font-semibold transition-all ${
+                  tab === "signin"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("register");
+                  setError("");
+                  setShowForgot(false);
+                }}
+                className={`py-2 rounded-full text-xs font-semibold transition-all ${
+                  tab === "register"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                Create account
+              </button>
             </div>
 
+            <h2 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">
+              {tab === "signin" ? "Welcome back" : "Create student account"}
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              {tab === "signin"
+                ? "Enter your email and password to access ResolveAI."
+                : "Public registration creates a student account to raise and track tickets."}
+            </p>
+
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              {tab === "register" && (
+                <div>
+                  <label
+                    htmlFor="auth-name"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                  >
+                    Full name
+                  </label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your name (2–60 characters)"
+                    className="w-full rounded-full border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900 px-4 py-2.5 text-sm focus:bg-white dark:focus:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20"
+                  />
+                </div>
+              )}
+
               <div>
                 <label
-                  htmlFor="login-email"
+                  htmlFor="auth-email"
                   className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Email address
                 </label>
                 <input
-                  id="login-email"
+                  id="auth-email"
                   type="email"
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="reviewer@resolveai.edu"
-                  className="w-full rounded-full border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900 px-4 py-2.5 text-sm focus:bg-white dark:focus:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20 focus:border-zinc-400 transition-all"
+                  placeholder="you@example.com"
+                  className="w-full rounded-full border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900 px-4 py-2.5 text-sm focus:bg-white dark:focus:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20"
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
-                >
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Password
+                  </label>
+                  {tab === "signin" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowForgot((s) => !s)}
+                      className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
-                    id="login-password"
+                    id="auth-password"
                     type={showPass ? "text" : "password"}
-                    autoComplete="current-password"
+                    autoComplete={tab === "signin" ? "current-password" : "new-password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-full border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900 pl-4 pr-11 py-2.5 text-sm focus:bg-white dark:focus:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20 focus:border-zinc-400 transition-all"
+                    placeholder={tab === "signin" ? "Enter your password" : "Min 10 chars, letter + number"}
+                    className="w-full rounded-full border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900 pl-4 pr-11 py-2.5 text-sm focus:bg-white dark:focus:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 dark:focus:ring-white/20"
                   />
                   <button
                     type="button"
                     aria-label={showPass ? "Hide password" : "Show password"}
                     onClick={() => setShowPass((s) => !s)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                   >
                     {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
+
+              {showForgot && tab === "signin" && (
+                <div className="flex items-start gap-2 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-3.5 py-2.5 text-[11.5px] text-zinc-600 dark:text-zinc-300">
+                  <Info className="w-4 h-4 text-zinc-500 shrink-0 mt-0.5" />
+                  <span>
+                    Password resets are handled by a ResolveAI administrator in this prototype (no automated email flow is configured). Ask an admin to issue a temporary password.
+                  </span>
+                </div>
+              )}
+
+              {/* Live password requirements on registration */}
+              {tab === "register" && (
+                <div className="rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-4 py-3 space-y-1.5">
+                  {pwChecks.map((c) => (
+                    <div
+                      key={c.label}
+                      className={`flex items-center gap-2 text-[11px] ${
+                        c.ok ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"
+                      }`}
+                    >
+                      {c.ok ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-60" />}
+                      <span>{c.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {error && (
                 <div
@@ -389,34 +431,51 @@ export default function LoginView({ onLogin, dark, onToggleTheme }) {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#1C1D20] hover:bg-black dark:bg-white dark:hover:bg-zinc-200 disabled:opacity-60 text-white dark:text-zinc-900 text-sm font-semibold px-5 py-3 transition-all shadow-lg shadow-zinc-900/15 hover:shadow-xl hover:-translate-y-[1px]"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#1C1D20] hover:bg-black dark:bg-white dark:hover:bg-zinc-200 disabled:opacity-60 text-white dark:text-zinc-900 text-sm font-semibold px-5 py-3 transition-all shadow-lg shadow-zinc-900/15"
               >
                 {busy ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    Sign in as {activeAccount.label}
+                    {tab === "signin" ? "Sign in" : "Create student account"}
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
             </form>
 
-            {/* One-click Instant Sign-In shortcut */}
-            <div className="mt-4 text-center">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => submitCredentials(activeAccount.email, activeAccount.password)}
-                className="text-[11.5px] font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white underline underline-offset-4 transition-colors"
-              >
-                Or instant-launch {activeAccount.label} demo ({activeAccount.name})
-              </button>
-            </div>
+            {/* Dev-only demo accounts section (outside the main form; hidden when ALLOW_DEMO_ACCOUNTS=false or in prod) */}
+            {allowDemo && demoAccounts.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-zinc-100 dark:border-zinc-800">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                  Try a demo account (development only)
+                </div>
+                <div className="space-y-1.5">
+                  {demoAccounts.slice(0, 3).map((acc) => (
+                    <button
+                      key={acc.email}
+                      type="button"
+                      onClick={() => {
+                        setTab("signin");
+                        setEmail(acc.email);
+                        setPassword("");
+                        setError("");
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 hover:border-zinc-400 text-left text-[11px] transition-colors"
+                    >
+                      <span className="font-medium text-zinc-800 dark:text-zinc-200 capitalize">
+                        {acc.role} — <span className="font-mono text-zinc-500">{acc.email}</span>
+                      </span>
+                      <span className="text-zinc-400 text-[10px]">Fill email</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="text-[11px] text-zinc-400 text-center">
-            Protected with rate limiting &amp; 5-attempt lockout · Local hackathon prototype
+            Rate-limited with 5-attempt lockout · Local hackathon prototype
           </div>
         </div>
       </div>

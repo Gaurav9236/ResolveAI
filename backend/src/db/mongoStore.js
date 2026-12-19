@@ -19,6 +19,17 @@ function docToTicketRecord(doc) {
     incidentId: doc.incidentId ?? null,
     thread: Array.isArray(doc.thread) ? doc.thread : [],
     audit: doc.audit || {},
+    slaTargetMinutes: doc.slaTargetMinutes ?? null,
+    slaDueAt: doc.slaDueAt ?? null,
+    slaState: doc.slaState ?? null,
+    firstReviewerReplyAt: doc.firstReviewerReplyAt ?? null,
+    sentiment: doc.sentiment || "neutral",
+    sentimentSignals: Array.isArray(doc.sentimentSignals) ? doc.sentimentSignals : [],
+    internalNotes: Array.isArray(doc.internalNotes) ? doc.internalNotes : [],
+    studentRepliedAt: doc.studentRepliedAt ?? null,
+    studentHasUnreadReply: Boolean(doc.studentHasUnreadReply),
+    lastReviewerId: doc.lastReviewerId ?? null,
+    lastReviewerName: doc.lastReviewerName ?? null,
     createdAt: doc.createdAt instanceof Date ? doc.createdAt.toISOString() : doc.createdAt || null,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : doc.updatedAt || null,
   };
@@ -44,6 +55,17 @@ function buildTicketDocFields(record) {
     engine: record.audit?.extractorSource === "groq" ? "groq" : "fallback",
     thread: Array.isArray(record.thread) ? record.thread : [],
     audit: record.audit || {},
+    slaTargetMinutes: record.slaTargetMinutes ?? null,
+    slaDueAt: record.slaDueAt ?? null,
+    slaState: record.slaState ?? null,
+    firstReviewerReplyAt: record.firstReviewerReplyAt ?? null,
+    sentiment: record.sentiment || "neutral",
+    sentimentSignals: Array.isArray(record.sentimentSignals) ? record.sentimentSignals : [],
+    internalNotes: Array.isArray(record.internalNotes) ? record.internalNotes : [],
+    studentRepliedAt: record.studentRepliedAt ?? null,
+    studentHasUnreadReply: Boolean(record.studentHasUnreadReply),
+    lastReviewerId: record.lastReviewerId ?? null,
+    lastReviewerName: record.lastReviewerName ?? null,
   };
 }
 
@@ -103,6 +125,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
         models.Incident,
         models.SystemStatus,
         models.Counter,
+        models.Notification,
       ];
       for (const M of modelList) {
         await M.createCollection().catch(() => {});
@@ -467,6 +490,52 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
       return saved;
     },
 
+    async createNotification(doc) {
+      assertConnected();
+      const created = await models.Notification.create(doc);
+      return created.toObject();
+    },
+
+    async getNotification(id) {
+      assertConnected();
+      return models.Notification.findOne({ id }).lean();
+    },
+
+    async listNotifications({ recipientId, event, channel, ticketId, read } = {}) {
+      assertConnected();
+      const filter = {};
+      if (recipientId !== undefined) filter.recipientId = recipientId;
+      if (event) filter.event = event;
+      if (channel) filter.channel = channel;
+      if (ticketId) filter.ticketId = ticketId;
+      if (read === true) filter.read = true;
+      if (read === false) filter.read = false;
+      return models.Notification.find(filter).sort({ at: -1 }).lean();
+    },
+
+    async markNotificationRead(id, recipientId = undefined) {
+      assertConnected();
+      const existing = await models.Notification.findOne({ id }).lean();
+      if (!existing) return { notFound: true };
+      if (recipientId !== undefined && existing.recipientId !== recipientId) {
+        return { forbidden: true };
+      }
+      const updated = await models.Notification.findOneAndUpdate(
+        { id },
+        { $set: { read: true } },
+        { returnDocument: "after" }
+      ).lean();
+      return { notification: updated };
+    },
+
+    async markAllNotificationsRead(recipientId = undefined) {
+      assertConnected();
+      const filter = { read: false };
+      if (recipientId !== undefined) filter.recipientId = recipientId;
+      const res = await models.Notification.updateMany(filter, { $set: { read: true } });
+      return res.modifiedCount || 0;
+    },
+
     async getSystemStatus() {
       assertConnected();
       const doc = await models.SystemStatus.findById("portal").lean();
@@ -594,6 +663,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
         models.Ticket.deleteMany({}),
         models.Audit.deleteMany({}),
         models.Review.deleteMany({}),
+        models.Notification.deleteMany({}),
         models.Incident.deleteMany({}),
         models.Counter.updateOne({ _id: "ticket" }, { $set: { seq: 1000 } }, { upsert: true }),
         models.Counter.updateOne({ _id: "incident" }, { $set: { seq: 0 } }, { upsert: true }),
@@ -626,6 +696,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
         incidentsCount,
         systemStatusCount,
         countersCount,
+        notificationsCount,
       ] = await Promise.all([
         models.Ticket.countDocuments(),
         models.Audit.countDocuments(),
@@ -635,6 +706,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
         models.Incident.countDocuments(),
         models.SystemStatus.countDocuments(),
         models.Counter.countDocuments(),
+        models.Notification.countDocuments(),
       ]);
       return {
         mode: "mongo",
@@ -653,6 +725,7 @@ export function createMongoStore({ uri, dbName = "resolveai", timeoutMs = 5000 }
           incidents: incidentsCount,
           systemstatus: systemStatusCount,
           counters: countersCount,
+          notifications: notificationsCount,
         },
       };
     },

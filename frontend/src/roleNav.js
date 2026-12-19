@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldAlert,
   Users,
+  Bell,
 } from "lucide-react";
 
 /**
@@ -23,12 +24,14 @@ export const ROLE_NAV = {
     { id: "home", label: "Home", icon: Home },
     { id: "raise", label: "Raise a Ticket", icon: PlusCircle },
     { id: "my_tickets", label: "My Tickets", icon: Ticket },
+    { id: "notifications", label: "Notifications", icon: Bell },
     { id: "kb", label: "Help Center", icon: BookOpen },
   ],
   reviewer: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "tickets", label: "Tickets", icon: Ticket },
     { id: "review", label: "Review Queue", icon: UserCheck },
+    { id: "notifications", label: "Notifications", icon: Bell },
     { id: "agent", label: "AI Agent", icon: Sparkles },
     { id: "flip", label: "Flip a Fact", icon: Split },
     { id: "kb", label: "Knowledge Base", icon: BookOpen },
@@ -40,6 +43,7 @@ export const ROLE_NAV = {
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "tickets", label: "Tickets", icon: Ticket },
     { id: "review", label: "Review Queue", icon: UserCheck },
+    { id: "notifications", label: "Notifications", icon: Bell },
     { id: "agent", label: "AI Agent", icon: Sparkles },
     { id: "flip", label: "Flip a Fact", icon: Split },
     { id: "kb", label: "Knowledge Base", icon: BookOpen },

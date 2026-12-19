@@ -29,7 +29,16 @@ import {
   isStoreHealthy,
   getActiveStore,
   toStudentView,
+  listNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
 } from "./store.js";
+import { computeSla } from "./sla.js";
+import { detectSentiment } from "./sentiment.js";
+import { validateHumanReply } from "./replyGuard.js";
+import { buildDecisionSummary } from "./decisionSummary.js";
+import { emitTicketNotifications, maskSensitiveText } from "./notifications.js";
+import crypto from "node:crypto";
 import { resolveDemoCase, listDemoCases } from "./demoCases.js";
 import { runSelfTests } from "./selfTestRunner.js";
 import {
@@ -423,8 +432,76 @@ export function createApp() {
       record.ownerId = session ? session.user.id : null;
       record.ownerName = session ? session.user.name : null;
       record.audit.submittedBy = session ? session.user.id : null;
+
+      // Compute optional SLA & deterministic sentiment (never alters pipeline output fields)
+      const createdAt = record.audit.createdAt || new Date().toISOString();
+      const sla = computeSla({
+        queue: record.output.destinationQueue,
+        urgency: record.output.urgency,
+        createdAt,
+        firstReviewerReplyAt: null,
+      });
+      record.slaTargetMinutes = sla.slaTargetMinutes;
+      record.slaDueAt = sla.slaDueAt;
+      record.slaState = sla.slaState;
+
+      let recentCount24h = 0;
+      if (record.ownerId) {
+        const own = await listTickets({ ownerId: record.ownerId });
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        recentCount24h = own.filter((t) => new Date(t.audit?.createdAt || t.createdAt || 0).getTime() >= cutoff).length;
+      }
+      const sent = detectSentiment(record.audit.sanitizedText || "", { recentTicketCount24h: recentCount24h });
+      record.sentiment = sent.sentiment;
+      record.sentimentSignals = sent.sentimentSignals;
+      record.internalNotes = [];
+
       await saveTicket(record, auditEntries);
       await evaluateOutageSignal(record);
+
+      // Emit simulated notifications for linked student owner
+      if (record.ownerId) {
+        const config = loadConfig();
+        const ownerDoc = await getActiveStore().findUserById(record.ownerId);
+        const ownerEmail = ownerDoc?.email || "";
+        await emitTicketNotifications({
+          store: getActiveStore(),
+          config,
+          ticketId: record.output.ticketId,
+          recipientId: record.ownerId,
+          recipientEmail: ownerEmail,
+          event: "ticket_received",
+          subject: `Ticket received: ${record.output.ticketId}`,
+          body: `We received your request (${record.output.ticketId}). Current queue: ${record.output.destinationQueue.replaceAll("_", " ")}.`,
+          channels: ["in_app"],
+        });
+        if (record.output.missingFieldIds?.length > 0) {
+          await emitTicketNotifications({
+            store: getActiveStore(),
+            config,
+            ticketId: record.output.ticketId,
+            recipientId: record.ownerId,
+            recipientEmail: ownerEmail,
+            event: "missing_info_requested",
+            subject: `More information needed: ${record.output.ticketId}`,
+            body: `Please provide: ${record.output.missingFieldIds.join(", ")}.`,
+            channels: ["in_app"],
+          });
+        } else if (record.output.needsHuman) {
+          await emitTicketNotifications({
+            store: getActiveStore(),
+            config,
+            ticketId: record.output.ticketId,
+            recipientId: record.ownerId,
+            recipientEmail: ownerEmail,
+            event: "escalated_to_human",
+            subject: `Ticket sent for review: ${record.output.ticketId}`,
+            body: `Your request has been sent to ${record.output.destinationQueue.replaceAll("_", " ")} for review. No action has been executed yet.`,
+            channels: ["in_app"],
+          });
+        }
+      }
+
       if (session?.user?.role === "student") {
         const config = loadConfig();
         return res.status(201).json({ studentView: toStudentView(record, config) });
@@ -561,7 +638,19 @@ export function createApp() {
         status: record.status,
         ownerId: existing.ownerId ?? null,
         ownerName: existing.ownerName ?? null,
+        incidentId: existing.incidentId ?? null,
         thread: updatedThread,
+        slaTargetMinutes: existing.slaTargetMinutes ?? null,
+        slaDueAt: existing.slaDueAt ?? null,
+        slaState: existing.slaState ?? null,
+        firstReviewerReplyAt: existing.firstReviewerReplyAt ?? null,
+        sentiment: existing.sentiment || "neutral",
+        sentimentSignals: existing.sentimentSignals || [],
+        internalNotes: existing.internalNotes || [],
+        studentRepliedAt: now,
+        studentHasUnreadReply: false,
+        lastReviewerId: existing.lastReviewerId ?? null,
+        lastReviewerName: existing.lastReviewerName ?? null,
         audit: {
           ...existing.audit,
           ...record.audit,
@@ -604,6 +693,22 @@ export function createApp() {
       ];
 
       await saveTicket(mergedRecord, [...extraAudits, ...auditEntries]);
+
+      // Notify last reviewer (if any) that the student replied
+      if (existing.lastReviewerId) {
+        const config = loadConfig();
+        await emitTicketNotifications({
+          store: getActiveStore(),
+          config,
+          ticketId: existing.output.ticketId,
+          recipientId: existing.lastReviewerId,
+          event: "student_replied",
+          subject: `Student replied on ticket ${existing.output.ticketId}`,
+          body: maskSensitiveText(sanitizedReply).slice(0, 120),
+          channels: ["in_app"],
+        });
+      }
+
       if (session?.user?.role === "student") {
         const config = loadConfig();
         return res.json({ studentView: toStudentView(mergedRecord, config) });
@@ -630,7 +735,24 @@ export function createApp() {
         const own = await listTickets({ ownerId: req.auth.user.id });
         return res.json({ tickets: own.map((t) => toStudentView(t, config)) });
       }
-      return res.json({ tickets: await listTickets({ queue, needsHuman }) });
+      const staffList = await listTickets({ queue, needsHuman });
+      const enriched = staffList.map((t) => {
+        const sla = computeSla({
+          queue: t.output.destinationQueue,
+          urgency: t.output.urgency,
+          createdAt: t.audit?.createdAt || t.createdAt,
+          firstReviewerReplyAt: t.firstReviewerReplyAt || null,
+        });
+        return {
+          ...t,
+          slaTargetMinutes: sla.slaTargetMinutes,
+          slaDueAt: sla.slaDueAt,
+          slaState: sla.slaState,
+          slaRemainingMinutes: sla.slaRemainingMinutes,
+          decisionSummary: buildDecisionSummary(t, sla),
+        };
+      });
+      return res.json({ tickets: enriched });
     })
   );
 
@@ -645,10 +767,276 @@ export function createApp() {
         if (record.ownerId !== req.auth.user.id) {
           return res.status(403).json({ error: "Forbidden: you can only view your own tickets." });
         }
+        // Clear unread reply badge when owner opens the ticket
+        if (record.studentHasUnreadReply) {
+          record.studentHasUnreadReply = false;
+          await saveTicket(record);
+        }
         const config = loadConfig();
         return res.json({ studentView: toStudentView(record, config) });
       }
-      return res.json(record);
+      const sla = computeSla({
+        queue: record.output.destinationQueue,
+        urgency: record.output.urgency,
+        createdAt: record.audit?.createdAt || record.createdAt,
+        firstReviewerReplyAt: record.firstReviewerReplyAt || null,
+      });
+      return res.json({
+        ...record,
+        slaTargetMinutes: sla.slaTargetMinutes,
+        slaDueAt: sla.slaDueAt,
+        slaState: sla.slaState,
+        slaRemainingMinutes: sla.slaRemainingMinutes,
+        decisionSummary: buildDecisionSummary(record, sla),
+      });
+    })
+  );
+
+  // --- Reviewer Reply (MESSAGE ONLY — never changes actionStatus/needsHuman/queue) ---
+  app.post(
+    "/api/tickets/:id/reviewer-reply",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+
+      const rawText = req.body?.text;
+      const sendAs = req.body?.sendAs === "request_info" ? "request_info" : "reply";
+      if (typeof rawText !== "string") {
+        return res.status(400).json({ error: "Reply text must be a string." });
+      }
+      const cleanText = stripControlChars(rawText).trim();
+      const config = loadConfig();
+      const guard = validateHumanReply(cleanText, config);
+      if (!guard.ok) {
+        return res.status(422).json({
+          error: guard.reason,
+          violations: guard.violations,
+        });
+      }
+
+      const reviewer = req.auth.user;
+      const nowIso = new Date().toISOString();
+      const message = {
+        role: "reviewer",
+        authorId: reviewer.id,
+        authorName: reviewer.name,
+        text: cleanText,
+        at: nowIso,
+      };
+
+      const updatedThread = [...(Array.isArray(existing.thread) ? existing.thread : []), message];
+      const firstReplyAt = existing.firstReviewerReplyAt || nowIso;
+      const sla = computeSla({
+        queue: existing.output.destinationQueue,
+        urgency: existing.output.urgency,
+        createdAt: existing.audit?.createdAt || existing.createdAt || nowIso,
+        firstReviewerReplyAt: firstReplyAt,
+      });
+
+      const updatedRecord = {
+        ...existing,
+        // NEVER alter output.actionStatus, output.needsHuman, output.destinationQueue!
+        output: { ...existing.output },
+        status: sendAs === "request_info" ? "waiting_for_information" : existing.status,
+        thread: updatedThread,
+        firstReviewerReplyAt: firstReplyAt,
+        slaTargetMinutes: sla.slaTargetMinutes,
+        slaDueAt: sla.slaDueAt,
+        slaState: "met",
+        lastReviewerId: reviewer.id,
+        lastReviewerName: reviewer.name,
+        studentHasUnreadReply: true,
+        audit: {
+          ...(existing.audit || {}),
+          updatedAt: nowIso,
+        },
+      };
+
+      await saveTicket(updatedRecord);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: sendAs === "request_info" ? "info_requested" : "reviewer_replied",
+          status: sendAs,
+          details: {
+            sendAs,
+            preview: maskSensitiveText(cleanText).slice(0, 120),
+            reviewer: { id: reviewer.id, name: reviewer.name, role: reviewer.role },
+          },
+        }),
+        action: sendAs === "request_info" ? "info_requested" : "reviewer_replied",
+        actor: { id: reviewer.id, role: reviewer.role },
+      });
+
+      let warning = null;
+      let notificationsCreated = 0;
+      if (existing.ownerId) {
+        const ownerDoc = await getActiveStore().findUserById(existing.ownerId);
+        const preview = maskSensitiveText(cleanText).slice(0, 120);
+        const subject =
+          sendAs === "request_info"
+            ? `More information requested on ticket ${existing.output.ticketId}`
+            : `New reply on ticket ${existing.output.ticketId}`;
+        const nRes = await emitTicketNotifications({
+          store: getActiveStore(),
+          config,
+          ticketId: existing.output.ticketId,
+          recipientId: existing.ownerId,
+          recipientEmail: ownerDoc?.email || "",
+          event: sendAs === "request_info" ? "info_requested" : "reviewer_replied",
+          subject,
+          body: preview,
+          channels: ["in_app", "email"],
+        });
+        notificationsCreated = nRes.created.length;
+      } else {
+        warning = "No student account linked to this ticket";
+      }
+
+      return res.json({
+        ticket: updatedRecord,
+        notificationsCreated,
+        warning,
+      });
+    })
+  );
+
+  // --- Private Internal Note (never shown to students, never notifies) ---
+  app.post(
+    "/api/tickets/:id/internal-note",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      const text = typeof req.body?.text === "string" ? stripControlChars(req.body.text).trim() : "";
+      if (!text) return res.status(400).json({ error: "Internal note text is required." });
+
+      const reviewer = req.auth.user;
+      const nowIso = new Date().toISOString();
+      const note = {
+        id: `NOTE-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+        authorId: reviewer.id,
+        authorName: reviewer.name,
+        text,
+        at: nowIso,
+      };
+      const updated = {
+        ...existing,
+        internalNotes: [...(Array.isArray(existing.internalNotes) ? existing.internalNotes : []), note],
+        audit: { ...(existing.audit || {}), updatedAt: nowIso },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "internal_note_added",
+          status: "private",
+          details: { noteId: note.id, reviewer: { id: reviewer.id, role: reviewer.role } },
+        }),
+        action: "internal_note_added",
+        actor: { id: reviewer.id, role: reviewer.role },
+      });
+      return res.status(201).json({ note, ticket: updated });
+    })
+  );
+
+  // --- Reassign Queue (canonical queues only, audit logged) ---
+  app.post(
+    "/api/tickets/:id/reassign",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      const config = loadConfig();
+      const nextQueue = String(req.body?.destinationQueue || "").trim();
+      if (!config.enums.queues.includes(nextQueue)) {
+        return res.status(400).json({
+          error: `Invalid queue. Must be one of: ${config.enums.queues.join(", ")}`,
+        });
+      }
+      const prevQueue = existing.output.destinationQueue;
+      const sla = computeSla({
+        queue: nextQueue,
+        urgency: existing.output.urgency,
+        createdAt: existing.audit?.createdAt || existing.createdAt,
+        firstReviewerReplyAt: existing.firstReviewerReplyAt || null,
+      });
+      const updated = {
+        ...existing,
+        output: { ...existing.output, destinationQueue: nextQueue },
+        slaTargetMinutes: sla.slaTargetMinutes,
+        slaDueAt: sla.slaDueAt,
+        slaState: sla.slaState,
+        audit: { ...(existing.audit || {}), updatedAt: new Date().toISOString() },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "queue_reassigned",
+          status: "ok",
+          details: {
+            from: prevQueue,
+            to: nextQueue,
+            reviewer: { id: req.auth.user.id, role: req.auth.user.role },
+          },
+        }),
+        action: "queue_reassigned",
+        actor: { id: req.auth.user.id, role: req.auth.user.role },
+      });
+      return res.json(updated);
+    })
+  );
+
+  // --- Notification Outbox & In-App Endpoints ---
+  app.get(
+    "/api/notifications",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const isStudent = req.auth.user.role === "student";
+      const readParam =
+        req.query.read === "true" ? true : req.query.read === "false" ? false : undefined;
+      const filter = {
+        recipientId: isStudent ? req.auth.user.id : undefined,
+        event: typeof req.query.event === "string" && req.query.event ? req.query.event : undefined,
+        channel: typeof req.query.channel === "string" && req.query.channel ? req.query.channel : undefined,
+        ticketId: typeof req.query.ticketId === "string" && req.query.ticketId ? req.query.ticketId : undefined,
+        read: readParam,
+      };
+      const items = await listNotifications(filter);
+      const unreadCount = items.filter((n) => !n.read && n.channel === "in_app").length;
+      return res.json({ notifications: items, unreadCount });
+    })
+  );
+
+  app.post(
+    "/api/notifications/:id/read",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const isStudent = req.auth.user.role === "student";
+      const result = await markNotificationRead(
+        req.params.id,
+        isStudent ? req.auth.user.id : undefined
+      );
+      if (result.notFound) return res.status(404).json({ error: "Notification not found." });
+      if (result.forbidden) {
+        return res.status(403).json({ error: "Forbidden: cannot modify another user's notification." });
+      }
+      return res.json({ notification: result.notification });
+    })
+  );
+
+  app.post(
+    "/api/notifications/read-all",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const isStudent = req.auth.user.role === "student";
+      const modified = await markAllNotificationsRead(isStudent ? req.auth.user.id : undefined);
+      return res.json({ ok: true, modified });
     })
   );
 
@@ -736,6 +1124,34 @@ export function createApp() {
         });
       }
 
+      // Notify student owner about reviewer decision (approved always says "in simulation")
+      if (existing.ownerId) {
+        const config = loadConfig();
+        const ownerDoc = await getActiveStore().findUserById(existing.ownerId);
+        const isApproved = decision === "approve";
+        const subj =
+          decision === "approve"
+            ? `Request approved (simulated) on ticket ${req.params.id}`
+            : decision === "reject"
+            ? `Update on ticket ${req.params.id}: Request declined`
+            : `More information requested on ticket ${req.params.id}`;
+        const body = isApproved
+          ? `Your request on ${req.params.id} was approved in simulation. No real payment or account was modified. Note: ${cleanNote}`
+          : `${cleanNote}`;
+        await emitTicketNotifications({
+          store: getActiveStore(),
+          config,
+          ticketId: req.params.id,
+          recipientId: existing.ownerId,
+          recipientEmail: ownerDoc?.email || "",
+          event: `reviewer_${decision}`,
+          subject: subj,
+          body,
+          channels: ["in_app", "email"],
+          isApproved,
+        });
+      }
+
       return res.json({
         ...updated,
         simulationNotice:
@@ -760,7 +1176,22 @@ export function createApp() {
     requireRole("reviewer", "admin"),
     asyncHandler(async (_req, res) => {
       const config = loadConfig();
-      res.json(await computeStoreAnalytics(config));
+      const base = await computeStoreAnalytics(config);
+      const all = await listTickets();
+      let metCount = 0;
+      let breachedCount = 0;
+      for (const t of all) {
+        const sla = computeSla({
+          queue: t.output.destinationQueue,
+          urgency: t.output.urgency,
+          createdAt: t.audit?.createdAt || t.createdAt,
+          firstReviewerReplyAt: t.firstReviewerReplyAt || null,
+        });
+        if (sla.slaState === "met") metCount++;
+        if (sla.slaState === "breached") breachedCount++;
+      }
+      const slaMetRate = all.length ? Math.round((metCount / all.length) * 100) : 0;
+      res.json({ ...base, slaMetRate, slaMetCount: metCount, slaBreachedCount: breachedCount });
     })
   );
 

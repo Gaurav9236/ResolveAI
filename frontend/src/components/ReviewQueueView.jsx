@@ -7,10 +7,24 @@ import {
   Info,
   Clock,
   RefreshCw,
+  Send,
+  Lock,
+  Flame,
+  ArrowRightLeft,
 } from "lucide-react";
 import { api } from "../api.js";
 import { UrgencyBadge, StatusBadge, QueueBadge } from "./Badges.jsx";
 import CountdownChip from "./CountdownChip.jsx";
+
+const CANONICAL_QUEUES = [
+  "billing_review",
+  "registration_support",
+  "it_support",
+  "examination_support",
+  "scholarship_support",
+  "academic_support",
+  "general_review",
+];
 
 const STAGE_LABELS = {
   validate_input: "Ticket received",
@@ -21,15 +35,49 @@ const STAGE_LABELS = {
   guardrail: "Guardrail checked",
   schema_validate: "Schema validated",
   info_requested: "Info requested",
+  reviewer_replied: "Reviewer replied",
   reviewer_decision: "Reviewer decision",
   status_change: "Status change",
+  internal_note_added: "Internal note added",
+  queue_reassigned: "Queue reassigned",
 };
 
-export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
+const SENTIMENT_RANK = { angry: 0, frustrated: 1, neutral: 2 };
+
+function SlaBadge({ state, remainingMinutes, targetMinutes }) {
+  if (!state) return null;
+  const styles = {
+    met: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300",
+    ok: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+    at_risk: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+    breached: "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300",
+  };
+  const label =
+    state === "met"
+      ? "SLA met"
+      : state === "breached"
+      ? `SLA breached`
+      : state === "at_risk"
+      ? `SLA at risk (${Math.max(1, Math.round(remainingMinutes ?? 0))}m left)`
+      : `SLA ${Math.max(1, Math.round(remainingMinutes ?? targetMinutes ?? 0))}m`;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${styles[state] || styles.ok}`}>
+      <Clock className="w-3 h-3" />
+      {label}
+    </span>
+  );
+}
+
+export default function ReviewQueueView({ tickets, onReview, onOpenTicket, onRefresh }) {
   const [queueTab, setQueueTab] = useState("pending"); // pending | escalated | open
   const [within1hOnly, setWithin1hOnly] = useState(false);
+  const [slaFilterOnly, setSlaFilterOnly] = useState(false);
+  const [sortBy, setSortBy] = useState("sla"); // sla | deadline
   const [notes, setNotes] = useState({});
+  const [replies, setReplies] = useState({});
+  const [privateNotes, setPrivateNotes] = useState({});
   const [errors, setErrors] = useState({});
+  const [replyNotices, setReplyNotices] = useState({});
   const [busyId, setBusyId] = useState(null);
   const [showSimulationBanner, setShowSimulationBanner] = useState(false);
   const [lastApprovedId, setLastApprovedId] = useState(null);
@@ -39,7 +87,9 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
 
   const safeTickets = (tickets || []).filter((t) => t && t.output && t.output.ticketId);
   const pendingApprovalItems = safeTickets.filter(
-    (t) => t.output.needsHuman === true && t.output.actionStatus === "pending_approval"
+    (t) =>
+      (t.output.needsHuman === true && t.output.actionStatus === "pending_approval") ||
+      (t.studentRepliedAt && !["approved", "rejected"].includes(t.output.actionStatus))
   );
   const escalatedItems = safeTickets.filter(
     (t) =>
@@ -57,17 +107,29 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
       ? escalatedItems
       : openItems;
 
-  // Filter "Deadline within 1h" and sort by minutesToDeadline ascending (nulls last)
   const pendingItems = baseItems
     .filter((t) => {
-      if (!within1hOnly) return true;
-      const m = t.output.minutesToDeadline;
-      return typeof m === "number" && m <= 60;
+      if (within1hOnly) {
+        const m = t.output.minutesToDeadline;
+        if (!(typeof m === "number" && m <= 60)) return false;
+      }
+      if (slaFilterOnly) {
+        if (!["breached", "at_risk"].includes(t.slaState)) return false;
+      }
+      return true;
     })
     .sort((a, b) => {
-      const ma = typeof a.output.minutesToDeadline === "number" ? a.output.minutesToDeadline : Infinity;
-      const mb = typeof b.output.minutesToDeadline === "number" ? b.output.minutesToDeadline : Infinity;
-      return ma - mb;
+      if (sortBy === "sla") {
+        const sa = typeof a.slaRemainingMinutes === "number" ? a.slaRemainingMinutes : Infinity;
+        const sb = typeof b.slaRemainingMinutes === "number" ? b.slaRemainingMinutes : Infinity;
+        if (sa !== sb) return sa - sb;
+      } else {
+        const ma = typeof a.output.minutesToDeadline === "number" ? a.output.minutesToDeadline : Infinity;
+        const mb = typeof b.output.minutesToDeadline === "number" ? b.output.minutesToDeadline : Infinity;
+        if (ma !== mb) return ma - mb;
+      }
+      // Tie-break: frustrated / angry first
+      return (SENTIMENT_RANK[a.sentiment] ?? 2) - (SENTIMENT_RANK[b.sentiment] ?? 2);
     });
 
   async function loadAudit() {
@@ -104,6 +166,7 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
         setLastApprovedId(ticketId);
       }
       await loadAudit();
+      onRefresh?.();
     } catch (err) {
       setErrors((prev) => ({
         ...prev,
@@ -114,10 +177,69 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
     }
   }
 
+  async function handleSendReply(ticket, sendAs = "reply") {
+    const tid = ticket.output.ticketId;
+    const text = (replies[tid] ?? ticket.output.suggestedReply ?? "").trim();
+    setErrors((prev) => ({ ...prev, [tid]: "" }));
+    setReplyNotices((prev) => ({ ...prev, [tid]: "" }));
+    setBusyId(tid);
+    try {
+      const res = await api.reviewerReply(tid, text, sendAs);
+      setReplyNotices((prev) => ({
+        ...prev,
+        [tid]: res.warning
+          ? `Reply saved. Warning: ${res.warning}`
+          : `Reply sent to student (${res.notificationsCreated} simulated notifications created).`,
+      }));
+      await loadAudit();
+      onRefresh?.();
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        [tid]: err.message || "Reply blocked or failed.",
+      }));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleInternalNote(tid) {
+    const text = (privateNotes[tid] || "").trim();
+    if (!text) return;
+    setBusyId(tid);
+    try {
+      await api.addInternalNote(tid, text);
+      setPrivateNotes((prev) => ({ ...prev, [tid]: "" }));
+      await loadAudit();
+      onRefresh?.();
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, [tid]: err.message }));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReassign(tid, nextQueue) {
+    setBusyId(tid);
+    try {
+      await api.reassignQueue(tid, nextQueue);
+      setReplyNotices((prev) => ({
+        ...prev,
+        [tid]: `Reassigned to ${nextQueue.replaceAll("_", " ")}.`,
+      }));
+      await loadAudit();
+      onRefresh?.();
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, [tid]: err.message }));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {showSimulationBanner && (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2">
             <Info className="w-4 h-4 shrink-0" />
             <span>
@@ -137,203 +259,264 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
         </div>
       )}
 
-      {/* Pending Human Review Tickets */}
+      {/* Filters & Tabs */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold">Review Queue</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Switch tabs to review approval-required tickets, escalated tickets, or any open student ticket.
+              Approve/reject sensitive actions, send guardrail-checked replies, or add private internal notes.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
               <input
                 type="checkbox"
                 checked={within1hOnly}
                 onChange={(e) => setWithin1hOnly(e.target.checked)}
-                className="rounded border-zinc-300 text-rose-600 focus:ring-rose-500"
+                className="rounded border-zinc-300"
               />
-              Deadline within 1h
+              Deadline &lt; 1h
             </label>
-            <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-1 text-xs">
-            {[
-              { id: "pending", label: `Pending Approval (${pendingApprovalItems.length})` },
-              { id: "escalated", label: `Escalated (${escalatedItems.length})` },
-              { id: "open", label: `All Open (${openItems.length})` },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setQueueTab(tab.id)}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  queueTab === tab.id
-                    ? "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-sm"
-                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+              <input
+                type="checkbox"
+                checked={slaFilterOnly}
+                onChange={(e) => setSlaFilterOnly(e.target.checked)}
+                className="rounded border-zinc-300"
+              />
+              Breached / At risk
+            </label>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="text-xs rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-1.5"
+            >
+              <option value="sla">Sort: SLA due soonest</option>
+              <option value="deadline">Sort: Deadline soonest</option>
+            </select>
+            <div className="inline-flex rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 p-1 text-xs">
+              {[
+                { id: "pending", label: `Pending (${pendingApprovalItems.length})` },
+                { id: "escalated", label: `Escalated (${escalatedItems.length})` },
+                { id: "open", label: `All Open (${openItems.length})` },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setQueueTab(tab.id)}
+                  className={`px-3 py-1 rounded-full font-medium transition-colors ${
+                    queueTab === tab.id
+                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm"
+                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
         {pendingItems.length === 0 ? (
           <div className="card p-10 text-center text-sm text-zinc-400">
-            No pending approvals right now. Run Demo 4 or Demo 5 on Overview to create a pending review item.
+            No tickets match the current queue filters.
           </div>
         ) : (
           pendingItems.map((t) => {
             const out = t.output;
+            const tid = out.ticketId;
             return (
-              <div key={out.ticketId} className="card p-5 space-y-4">
+              <div key={tid} className="card p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onOpenTicket(out.ticketId)}
-                      className="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                      onClick={() => onOpenTicket(tid)}
+                      className="font-mono text-sm font-semibold text-zinc-900 dark:text-white hover:underline"
                     >
-                      {out.ticketId}
+                      {tid}
                     </button>
                     <UrgencyBadge urgency={out.urgency} />
                     <StatusBadge status={out.actionStatus} />
                     <QueueBadge queue={out.destinationQueue} />
+                    <SlaBadge
+                      state={t.slaState}
+                      remainingMinutes={t.slaRemainingMinutes}
+                      targetMinutes={t.slaTargetMinutes}
+                    />
+                    {t.sentiment && t.sentiment !== "neutral" && (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full capitalize ${
+                          t.sentiment === "angry"
+                            ? "bg-rose-600 text-white"
+                            : "bg-amber-200 text-amber-900 dark:bg-amber-500/30 dark:text-amber-200"
+                        }`}
+                      >
+                        <Flame className="w-3 h-3" />
+                        {t.sentiment}
+                      </span>
+                    )}
+                    {t.studentRepliedAt && (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300">
+                        Student replied
+                      </span>
+                    )}
                     <CountdownChip deadlineAt={out.deadlineAt} evidence={out.deadlineEvidence} />
                   </div>
-                  <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-                    Proposed: <span className="text-indigo-600 dark:text-indigo-400">{out.proposedAction || "Manual Review"}</span>
+
+                  {/* Reassign queue dropdown */}
+                  <div className="inline-flex items-center gap-1.5 text-xs">
+                    <ArrowRightLeft className="w-3.5 h-3.5 text-zinc-400" />
+                    <select
+                      value={out.destinationQueue}
+                      disabled={busyId === tid}
+                      onChange={(e) => handleReassign(tid, e.target.value)}
+                      className="text-[11px] rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1"
+                    >
+                      {CANONICAL_QUEUES.map((q) => (
+                        <option key={q} value={q}>
+                          {q.replaceAll("_", " ")}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
+
+                {/* Plain-language Decision Summary Card */}
+                {Array.isArray(t.decisionSummary) && t.decisionSummary.length > 0 && (
+                  <div className="rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                      Decision Summary
+                    </div>
+                    {t.decisionSummary.map((line, i) => (
+                      <p key={i} className="text-xs text-zinc-700 dark:text-zinc-300">
+                        • {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
 
                 <div>
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">
                     Student Complaint
                   </div>
-                  <p className="text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 rounded-lg p-3">
+                  <p className="text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-3">
                     {t.audit?.sanitizedText}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
-                    <div className="text-[10px] uppercase text-zinc-500">AI Classification</div>
-                    <div className="font-semibold capitalize mt-0.5">
-                      {out.category.replaceAll("_", " ")}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
-                    <div className="text-[10px] uppercase text-zinc-500">Confidence</div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <div className="flex-1 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-indigo-600 rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(0, out.confidence))}%` }}
-                        />
-                      </div>
-                      <span className="font-semibold tabular-nums">{out.confidence}%</span>
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
-                    <div className="text-[10px] uppercase text-zinc-500">Sources (KB IDs)</div>
-                    <div className="flex flex-wrap gap-1 mt-0.5">
-                      {out.sources.length > 0 ? (
-                        out.sources.map((src) => (
-                          <span
-                            key={src}
-                            className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800"
-                          >
-                            {src}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-zinc-400">None</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">
-                    Suggested Reply
-                  </div>
-                  <p className="text-xs text-zinc-700 dark:text-zinc-300 bg-indigo-50/50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 rounded-lg p-3 leading-relaxed">
-                    {out.suggestedReply}
-                  </p>
-                </div>
-
-                {out.missingFieldIds.length > 0 && (
-                  <div className="text-xs">
-                    <span className="font-semibold text-zinc-500 uppercase text-[10px] mr-2">
-                      Missing Info:
+                {/* Editable Reply Box (Guardrail-checked before sending) */}
+                <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                      Reply to Student (Message only — never changes approval status)
                     </span>
-                    {out.missingFieldIds.map((f) => (
-                      <span
-                        key={f}
-                        className="inline-block font-mono text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/20 mr-1"
-                      >
-                        {f}
+                    {!t.ownerId && (
+                      <span className="text-[10.5px] font-medium text-amber-600">
+                        Ownerless ticket (no student account linked)
                       </span>
-                    ))}
+                    )}
                   </div>
-                )}
-
-                {out.escalationReason && (
-                  <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/20 rounded-lg px-3 py-2">
-                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>
-                      <strong>Escalation Reason:</strong> {out.escalationReason}
-                    </span>
+                  <textarea
+                    rows={2}
+                    value={replies[tid] ?? out.suggestedReply ?? ""}
+                    onChange={(e) => setReplies((p) => ({ ...p, [tid]: e.target.value }))}
+                    className="w-full text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-zinc-400"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === tid}
+                      onClick={() => handleSendReply(t, "reply")}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium bg-[#1C1D20] hover:bg-black dark:bg-white dark:text-zinc-900 text-white px-3.5 py-1.5 rounded-full disabled:opacity-60"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Send Reply
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === tid}
+                      onClick={() => handleSendReply(t, "request_info")}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3.5 py-1.5 rounded-full disabled:opacity-60"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Send as Request Info
+                    </button>
                   </div>
-                )}
+                  {replyNotices[tid] && (
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl px-3 py-2">
+                      {replyNotices[tid]}
+                    </p>
+                  )}
+                </div>
 
-                {/* Reviewer Controls — note required */}
+                {/* Private Internal Note */}
+                <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                  <div className="flex-1 flex items-center gap-2 rounded-full border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-950 px-3 py-1.5">
+                    <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <input
+                      type="text"
+                      value={privateNotes[tid] || ""}
+                      onChange={(e) => setPrivateNotes((p) => ({ ...p, [tid]: e.target.value }))}
+                      placeholder="Private internal note (never shown to student)..."
+                      className="flex-1 text-xs bg-transparent focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyId === tid || !(privateNotes[tid] || "").trim()}
+                    onClick={() => handleInternalNote(tid)}
+                    className="text-xs font-medium px-3.5 py-1.5 rounded-full border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    Save Note
+                  </button>
+                </div>
+
+                {/* Explicit Approval / Reject Controls */}
                 <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
-                      value={notes[out.ticketId] || ""}
+                      value={notes[tid] || ""}
                       onChange={(e) => {
-                        setNotes((p) => ({ ...p, [out.ticketId]: e.target.value }));
-                        if (errors[out.ticketId]) {
-                          setErrors((p) => ({ ...p, [out.ticketId]: "" }));
-                        }
+                        setNotes((p) => ({ ...p, [tid]: e.target.value }));
+                        if (errors[tid]) setErrors((p) => ({ ...p, [tid]: "" }));
                       }}
-                      placeholder="Reviewer note (required for Approve, Reject, or Request More Info)..."
-                      className="flex-1 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      placeholder="Decision note (required for Approve / Reject / Request More Info)..."
+                      className="flex-1 text-xs rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-zinc-400"
                     />
                     <button
                       type="button"
-                      disabled={busyId === out.ticketId}
-                      onClick={() => handleDecide(out.ticketId, "approve")}
-                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg disabled:opacity-60"
+                      disabled={busyId === tid}
+                      onClick={() => handleDecide(tid, "approve")}
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-full disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Approve
+                      Approve (Sim)
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === out.ticketId}
-                      onClick={() => handleDecide(out.ticketId, "reject")}
-                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 rounded-lg disabled:opacity-60"
+                      disabled={busyId === tid}
+                      onClick={() => handleDecide(tid, "reject")}
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-full disabled:opacity-60"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       Reject
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === out.ticketId}
-                      onClick={() => handleDecide(out.ticketId, "request_info")}
-                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-2 rounded-lg disabled:opacity-60"
+                      disabled={busyId === tid}
+                      onClick={() => handleDecide(tid, "request_info")}
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3.5 py-2 rounded-full disabled:opacity-60"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
-                      Request More Info
+                      Request Info
                     </button>
                   </div>
-                  {errors[out.ticketId] && (
-                    <p className="text-xs text-rose-600 dark:text-rose-400">
-                      {errors[out.ticketId]}
+                  {errors[tid] && (
+                    <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                      {errors[tid]}
                     </p>
                   )}
                 </div>
@@ -343,11 +526,11 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
         )}
       </div>
 
-      {/* Live Audit Log Section */}
+      {/* Live Audit Log */}
       <div className="card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-indigo-600" />
+            <Clock className="w-4 h-4 text-zinc-600" />
             <h3 className="text-sm font-semibold">Live Audit Log</h3>
           </div>
           <div className="flex items-center gap-2">
@@ -356,24 +539,21 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
               value={auditFilter}
               onChange={(e) => setAuditFilter(e.target.value)}
               placeholder="Filter by Ticket ID..."
-              className="text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5"
+              className="text-xs rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5"
             />
             <button
               type="button"
               onClick={loadAudit}
               disabled={loadingAudit}
-              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-700"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? "animate-spin" : ""}`} />
               Refresh
             </button>
           </div>
         </div>
-
         {auditEntries.length === 0 ? (
-          <p className="text-xs text-zinc-400 py-4 text-center">
-            No audit events recorded yet. Every real pipeline stage and reviewer decision appears here.
-          </p>
+          <p className="text-xs text-zinc-400 py-4 text-center">No audit events recorded yet.</p>
         ) : (
           <div className="overflow-x-auto max-h-80 overflow-y-auto">
             <table className="w-full text-xs text-left border-collapse">
@@ -387,10 +567,10 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {auditEntries.map((entry) => (
-                  <tr key={entry.id}>
+                {auditEntries.map((entry, idx) => (
+                  <tr key={entry.id || idx}>
                     <td className="py-2 pr-3 font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                      {new Date(entry.timestamp).toLocaleString()}
+                      {new Date(entry.timestamp || entry.at).toLocaleString()}
                     </td>
                     <td className="py-2 pr-3 font-mono font-medium whitespace-nowrap">
                       {entry.ticketId}

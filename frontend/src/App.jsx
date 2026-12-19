@@ -37,6 +37,7 @@ const WorkflowView = lazy(() => import("./components/WorkflowView.jsx"));
 const SafetyArenaView = lazy(() => import("./components/SafetyArenaView.jsx"));
 const TestsView = lazy(() => import("./components/TestsView.jsx"));
 const AdminUsersView = lazy(() => import("./components/AdminUsersView.jsx"));
+const NotificationsView = lazy(() => import("./components/NotificationsView.jsx"));
 const SettingsView = lazy(() => import("./components/SettingsView.jsx"));
 
 function PageSkeleton() {
@@ -108,6 +109,8 @@ export default function App() {
   const [activeIncident, setActiveIncident] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [demos, setDemos] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [apiError, setApiError] = useState("");
 
   function showToast(message, type = "success") {
@@ -187,10 +190,25 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (user) {
-      refreshAll();
+  async function refreshNotifications(activeUser = user) {
+    if (!activeUser) return;
+    try {
+      const nRes = await api.listNotifications();
+      setNotifications(nRes.notifications || []);
+      setUnreadCount(nRes.unreadCount ?? 0);
+    } catch {
+      // ignore transient poll errors
     }
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    refreshAll();
+    refreshNotifications();
+    const timer = setInterval(() => {
+      refreshNotifications();
+    }, 15_000);
+    return () => clearInterval(timer);
   }, [user]);
 
   async function handleLogin(email, password) {
@@ -228,6 +246,8 @@ export default function App() {
     setTickets([]);
     setAnalytics(null);
     setDemos([]);
+    setNotifications([]);
+    setUnreadCount(0);
     setProfileOpen(false);
     setNotifOpen(false);
     setSelectedTicketId(null);
@@ -246,6 +266,8 @@ export default function App() {
     setTickets([]);
     setAnalytics(null);
     setDemos([]);
+    setNotifications([]);
+    setUnreadCount(0);
     setProfileOpen(false);
     setNotifOpen(false);
     setSelectedTicketId(null);
@@ -607,50 +629,85 @@ export default function App() {
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            {/* Notification Bell Circle */}
-            {!isStudent && (
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-label={`Notifications (${pendingApprovals.length} pending approvals)`}
-                  onClick={() => {
-                    setNotifOpen((o) => !o);
-                    setProfileOpen(false);
-                  }}
-                  className="relative w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors shadow-sm"
-                  title="Pending approvals"
-                >
-                  <Bell className="w-4 h-4" />
-                  {pendingApprovals.length > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-2" />
-                  )}
-                </button>
-                {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-72 card p-3.5 z-30 shadow-xl animate-fade-in">
-                    <div className="text-xs font-semibold mb-2">
-                      Pending Approvals ({pendingApprovals.length})
+            {/* Notification Bell Circle (BOTH student & staff, live 15s polling) */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-label={`Notifications (${unreadCount} unread)`}
+                onClick={() => {
+                  setNotifOpen((o) => !o);
+                  setProfileOpen(false);
+                }}
+                className="relative w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors shadow-sm"
+                title="Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span
+                    data-testid="notif-badge"
+                    className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center"
+                  >
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 card p-3.5 z-30 shadow-xl animate-fade-in space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold">
+                      Notifications ({unreadCount} unread)
                     </div>
-                    {pendingApprovals.length === 0 ? (
-                      <p className="text-xs text-zinc-400 py-2">All caught up.</p>
-                    ) : (
-                      <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                        {pendingApprovals.map((p) => (
-                          <button
-                            key={p.output.ticketId}
-                            type="button"
-                            onClick={() => openTicket(p.output.ticketId)}
-                            className="w-full text-left p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition-colors"
-                          >
-                            <div className="font-mono font-semibold">{p.output.ticketId}</div>
-                            <div className="text-zinc-500 truncate">{p.output.proposedAction}</div>
-                          </button>
-                        ))}
-                      </div>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.markAllNotificationsRead();
+                          await refreshNotifications();
+                        }}
+                        className="text-[10.5px] font-medium text-indigo-600 hover:underline"
+                      >
+                        Mark all read
+                      </button>
                     )}
                   </div>
-                )}
-              </div>
-            )}
+                  {notifications.length === 0 ? (
+                    <p className="text-xs text-zinc-400 py-2">All caught up.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                      {notifications.slice(0, 5).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={async () => {
+                            if (!n.read) {
+                              await api.markNotificationRead(n.id).catch(() => {});
+                              await refreshNotifications();
+                            }
+                            if (n.ticketId) openTicket(n.ticketId);
+                          }}
+                          className={`w-full text-left p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition-colors ${
+                            !n.read ? "bg-zinc-50 dark:bg-zinc-800/60" : ""
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold truncate">{n.subject}</span>
+                            {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate mt-0.5">{n.body}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate("notifications")}
+                    className="w-full text-center text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 pt-2 border-t border-zinc-100 dark:border-zinc-800"
+                  >
+                    View all notifications →
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* User Avatar Chip */}
             <div className="relative">
@@ -808,6 +865,17 @@ export default function App() {
                     tickets={tickets}
                     onReview={handleReview}
                     onOpenTicket={openTicket}
+                    onRefresh={() => {
+                      refreshAll();
+                      refreshNotifications();
+                    }}
+                  />
+                )}
+                {page === "notifications" && (
+                  <NotificationsView
+                    user={user}
+                    onOpenTicket={openTicket}
+                    onUnreadChanged={(cnt) => setUnreadCount(cnt)}
                   />
                 )}
                 {page === "analytics" && <AnalyticsPageView analytics={analytics} />}

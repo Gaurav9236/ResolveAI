@@ -67,6 +67,12 @@ export default function StudentTicketDetailView({ ticketId, onBack, onUpdated })
         <span className="font-mono text-sm font-semibold">{ticket.ticketId}</span>
       </div>
 
+      {ticket.hasUnreadReply && (
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+          New reply
+        </div>
+      )}
+
       <div className="card p-5 space-y-4">
         <div className="text-xs font-medium bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 text-indigo-900 dark:text-indigo-200 rounded-lg px-3.5 py-2.5">
           {ticket.statusLabel}
@@ -111,8 +117,8 @@ export default function StudentTicketDetailView({ ticketId, onBack, onUpdated })
                     {msg.role === "student"
                       ? "You"
                       : msg.role === "reviewer"
-                      ? "Reviewer"
-                      : "Support Desk"}
+                      ? msg.authorName || "Support reviewer"
+                      : "Automated assistant"}
                   </span>
                   <span className="text-[10px] text-zinc-400">
                     {msg.at ? new Date(msg.at).toLocaleString() : ""}

@@ -1,0 +1,18 @@
+{
+  "queueTargetMinutes": {
+    "billing_review": 15,
+    "it_support": 10,
+    "examination_support": 30,
+    "registration_support": 30,
+    "scholarship_support": 60,
+    "academic_support": 120,
+    "general_review": 60
+  },
+  "urgencyMultiplier": {
+    "critical": 0.25,
+    "high": 0.5,
+    "medium": 1,
+    "low": 1
+  },
+  "atRiskFraction": 0.25
+}

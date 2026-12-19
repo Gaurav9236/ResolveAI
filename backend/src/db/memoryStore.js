@@ -53,6 +53,7 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
   const tickets = [];
   const auditLogs = []; // append-only
   const reviews = [];
+  const notifications = [];
   const users = [];
   const sessions = new Map(); // tokenHash -> { tokenHash, userId, expiresAt: number }
   const incidents = [];
@@ -387,6 +388,54 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
       return clone;
     },
 
+    async createNotification(doc) {
+      const clone = structuredClone(doc);
+      notifications.push(clone);
+      return clone;
+    },
+
+    async getNotification(id) {
+      const n = notifications.find((x) => x.id === id);
+      return n ? structuredClone(n) : null;
+    },
+
+    async listNotifications({ recipientId, event, channel, ticketId, read } = {}) {
+      return notifications
+        .filter((n) => {
+          if (recipientId !== undefined && n.recipientId !== recipientId) return false;
+          if (event && n.event !== event) return false;
+          if (channel && n.channel !== channel) return false;
+          if (ticketId && n.ticketId !== ticketId) return false;
+          if (read === true && !n.read) return false;
+          if (read === false && n.read) return false;
+          return true;
+        })
+        .map((n) => structuredClone(n))
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    },
+
+    async markNotificationRead(id, recipientId = undefined) {
+      const n = notifications.find((x) => x.id === id);
+      if (!n) return { notFound: true };
+      if (recipientId !== undefined && n.recipientId !== recipientId) {
+        return { forbidden: true };
+      }
+      n.read = true;
+      return { notification: structuredClone(n) };
+    },
+
+    async markAllNotificationsRead(recipientId = undefined) {
+      let count = 0;
+      for (const n of notifications) {
+        if (recipientId !== undefined && n.recipientId !== recipientId) continue;
+        if (!n.read) {
+          n.read = true;
+          count++;
+        }
+      }
+      return count;
+    },
+
     async getSystemStatus() {
       return { ...systemStatus };
     },
@@ -456,6 +505,7 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
       tickets.length = 0;
       auditLogs.length = 0;
       reviews.length = 0;
+      notifications.length = 0;
       incidents.length = 0;
       counters.ticket = 1000;
       counters.incident = 0;
@@ -486,6 +536,7 @@ export function createMemoryStore({ persist = false, driverLabel = null } = {}) 
           incidents: incidents.length,
           systemstatus: 1,
           counters: 2,
+          notifications: notifications.length,
         },
         ticketsFile: persist ? f.ticketsFile : null,
         auditFile: persist ? f.auditFile : null,

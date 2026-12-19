@@ -82,6 +82,22 @@ export async function getStoreInfo() {
   return activeStore.getInfo();
 }
 
+export async function createNotification(doc) {
+  return activeStore.createNotification(doc);
+}
+
+export async function listNotifications(filter = {}) {
+  return activeStore.listNotifications(filter);
+}
+
+export async function markNotificationRead(id, recipientId = undefined) {
+  return activeStore.markNotificationRead(id, recipientId);
+}
+
+export async function markAllNotificationsRead(recipientId = undefined) {
+  return activeStore.markAllNotificationsRead(recipientId);
+}
+
 export function isStoreHealthy() {
   return activeStore.isHealthy ? activeStore.isHealthy() : true;
 }
@@ -139,10 +155,17 @@ export function toStudentView(record, config) {
     deadlineMessage: out.deadlineAt
       ? "This looks time-sensitive, we flagged it as urgent."
       : null,
+    hasUnreadReply: Boolean(record.studentHasUnreadReply),
     thread: (record.thread || []).map((m) => ({
       role: m.role,
       text: m.text,
       at: m.at,
+      authorName:
+        m.role === "reviewer"
+          ? m.authorName || "Support reviewer"
+          : m.role === "agent"
+          ? "Automated assistant"
+          : null,
     })),
   };
 }

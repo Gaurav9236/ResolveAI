@@ -7,6 +7,19 @@ const threadMessageSchema = new Schema(
     role: { type: String, enum: ["student", "agent", "reviewer"], required: true },
     text: { type: String, required: true },
     at: { type: String, required: true },
+    authorId: { type: String, default: null },
+    authorName: { type: String, default: null },
+  },
+  { _id: false, strict: true }
+);
+
+const internalNoteSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    authorId: { type: String, default: null },
+    authorName: { type: String, default: null },
+    text: { type: String, required: true },
+    at: { type: String, required: true },
   },
   { _id: false, strict: true }
 );
@@ -34,6 +47,18 @@ const ticketSchema = new Schema(
     engine: { type: String, enum: ["groq", "fallback"], required: true, default: "fallback" },
     thread: { type: [threadMessageSchema], default: [] },
     audit: { type: Schema.Types.Mixed, default: {} },
+    // Optional SLA, sentiment, private notes & reply tracking fields
+    slaTargetMinutes: { type: Number, default: null },
+    slaDueAt: { type: String, default: null },
+    slaState: { type: String, default: null },
+    firstReviewerReplyAt: { type: String, default: null },
+    sentiment: { type: String, default: "neutral" },
+    sentimentSignals: { type: [String], default: [] },
+    internalNotes: { type: [internalNoteSchema], default: [] },
+    studentRepliedAt: { type: String, default: null },
+    studentHasUnreadReply: { type: Boolean, default: false },
+    lastReviewerId: { type: String, default: null },
+    lastReviewerName: { type: String, default: null },
   },
   {
     collection: "tickets",
@@ -180,6 +205,29 @@ const counterSchema = new Schema(
   }
 );
 
+const notificationSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    ticketId: { type: String, default: null },
+    recipientId: { type: String, default: null },
+    channel: { type: String, enum: ["in_app", "email", "sms"], required: true, default: "in_app" },
+    to: { type: String, default: "" },
+    subject: { type: String, required: true },
+    body: { type: String, required: true },
+    event: { type: String, required: true },
+    simulated: { type: Boolean, default: true },
+    read: { type: Boolean, default: false },
+    at: { type: String, required: true },
+  },
+  {
+    collection: "notifications",
+    strict: true,
+    versionKey: false,
+  }
+);
+notificationSchema.index({ recipientId: 1, read: 1, at: -1 });
+notificationSchema.index({ ticketId: 1, at: -1 });
+
 /**
  * Registers strict Mongoose models on a specific mongoose Connection (so tests
  * and fallback logic can create isolated connections without colliding).
@@ -194,5 +242,6 @@ export function registerModels(conn) {
     Incident: conn.models.Incident || conn.model("Incident", incidentSchema),
     SystemStatus: conn.models.SystemStatus || conn.model("SystemStatus", systemStatusSchema),
     Counter: conn.models.Counter || conn.model("Counter", counterSchema),
+    Notification: conn.models.Notification || conn.model("Notification", notificationSchema),
   };
 }

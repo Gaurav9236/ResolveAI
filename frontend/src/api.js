@@ -149,4 +149,34 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ mode }),
     }),
+
+  // Notifications & Reviewer Assist
+  listNotifications: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.event) qs.set("event", params.event);
+    if (params.channel) qs.set("channel", params.channel);
+    if (params.ticketId) qs.set("ticketId", params.ticketId);
+    if (params.read !== undefined && params.read !== "") qs.set("read", String(params.read));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request(`/api/notifications${suffix}`);
+  },
+  markNotificationRead: (id) =>
+    request(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "POST" }),
+  markAllNotificationsRead: () =>
+    request("/api/notifications/read-all", { method: "POST" }),
+  reviewerReply: (id, text, sendAs = "reply") =>
+    request(`/api/tickets/${encodeURIComponent(id)}/reviewer-reply`, {
+      method: "POST",
+      body: JSON.stringify({ text, sendAs }),
+    }),
+  addInternalNote: (id, text) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/internal-note`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  reassignQueue: (id, destinationQueue) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/reassign`, {
+      method: "POST",
+      body: JSON.stringify({ destinationQueue }),
+    }),
 };

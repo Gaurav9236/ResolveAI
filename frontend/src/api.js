@@ -1,5 +1,7 @@
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const TOKEN_KEY = "resolveai_auth_token";
+// Locally empty (uses Vite dev proxy). On Vercel, set VITE_API_URL to your deployed backend URL.
+const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 
 export function getStoredToken() {
   try {
@@ -21,7 +23,7 @@ export function setStoredToken(token) {
 async function request(url, options = {}) {
   const token = getStoredToken();
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(url, {
+  const res = await fetch(`${API_BASE}${url}`, {
     ...options,
     headers: { ...JSON_HEADERS, ...authHeaders, ...(options.headers || {}) },
   });

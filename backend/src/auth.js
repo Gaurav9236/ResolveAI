@@ -449,8 +449,10 @@ export async function listDemoAccountsInfo({ store = getActiveStore() } = {}) {
   if (!areDemoAccountsAllowed()) return [];
   await ensureSeedUsers(store);
   const users = await store.listUsers();
-  return users
-    .filter((u) => ["reviewer@resolveai.edu", "admin@resolveai.edu", "student@resolveai.edu", "student2@resolveai.edu"].includes(u.email))
+  const order = ["reviewer@resolveai.edu", "admin@resolveai.edu", "student@resolveai.edu"];
+  return order
+    .map((email) => users.find((u) => u.email === email))
+    .filter(Boolean)
     .map((u) => sanitizeUser(u));
 }
 

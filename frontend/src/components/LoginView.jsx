@@ -447,28 +447,43 @@ export default function LoginView({ onLogin, onRegister, dark, onToggleTheme }) 
             {/* Dev-only demo accounts section (outside the main form; hidden when ALLOW_DEMO_ACCOUNTS=false or in prod) */}
             {allowDemo && demoAccounts.length > 0 && (
               <div className="mt-6 pt-5 border-t border-zinc-100 dark:border-zinc-800">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
                   Try a demo account (development only)
                 </div>
-                <div className="space-y-1.5">
-                  {demoAccounts.slice(0, 3).map((acc) => (
-                    <button
-                      key={acc.email}
-                      type="button"
-                      onClick={() => {
-                        setTab("signin");
-                        setEmail(acc.email);
-                        setPassword("");
-                        setError("");
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 hover:border-zinc-400 text-left text-[11px] transition-colors"
-                    >
-                      <span className="font-medium text-zinc-800 dark:text-zinc-200 capitalize">
-                        {acc.role} — <span className="font-mono text-zinc-500">{acc.email}</span>
-                      </span>
-                      <span className="text-zinc-400 text-[10px]">Fill email</span>
-                    </button>
-                  ))}
+                <div className="space-y-2">
+                  {demoAccounts.map((acc) => {
+                    const roleStyle =
+                      acc.role === "reviewer"
+                        ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300"
+                        : acc.role === "admin"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                        : "bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        onClick={() => {
+                          setTab("signin");
+                          setEmail(acc.email);
+                          setPassword("");
+                          setError("");
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 hover:border-zinc-400 dark:hover:border-zinc-600 hover:bg-white dark:hover:bg-zinc-900 text-left transition-all"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${roleStyle}`}>
+                            {acc.role}
+                          </span>
+                          <span className="font-mono text-xs text-zinc-700 dark:text-zinc-300 truncate">
+                            {acc.email}
+                          </span>
+                        </div>
+                        <span className="text-[10.5px] font-medium text-zinc-400 shrink-0">
+                          Fill email →
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

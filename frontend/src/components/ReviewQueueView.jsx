@@ -385,15 +385,31 @@ export default function ReviewQueueView({ tickets, onReview, onOpenTicket, onRef
 
                 {/* Plain-language Decision Summary Card */}
                 {Array.isArray(t.decisionSummary) && t.decisionSummary.length > 0 && (
-                  <div className="rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-1">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                      Decision Summary
+                  <div className="rounded-2xl bg-zinc-50/90 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Decision Summary
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-medium capitalize">
+                          {String(out.category || "unknown").replaceAll("_", " ")}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono font-semibold">
+                          {out.confidence}% confidence
+                        </span>
+                      </div>
                     </div>
-                    {t.decisionSummary.map((line, i) => (
-                      <p key={i} className="text-xs text-zinc-700 dark:text-zinc-300">
-                        • {line}
-                      </p>
-                    ))}
+                    <ul className="space-y-1.5">
+                      {t.decisionSummary.map((line, i) => (
+                        <li
+                          key={i}
+                          className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 dark:bg-zinc-500 mt-1.5 shrink-0" />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 

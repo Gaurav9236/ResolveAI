@@ -86,12 +86,21 @@ export function createApp() {
   let forceFallbackMode = false;
   const isProd = process.env.NODE_ENV === "production";
   const rawOrigins = process.env.FRONTEND_ORIGIN?.trim() || (isProd ? "" : "http://localhost:5173");
-  const allowedOrigins = rawOrigins
-    .split(",")
-    .map((o) => o.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
+  const allowedOrigins = [
+    ...new Set([
+      ...rawOrigins
+        .split(",")
+        .map((o) => o.trim().replace(/\/+$/, ""))
+        .filter(Boolean),
+      "https://resolve-ai-ebon.vercel.app",
+    ]),
+  ];
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    })
+  );
   const corsOptions = {
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);

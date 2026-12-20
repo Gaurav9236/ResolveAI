@@ -85,18 +85,25 @@ export function createApp() {
   const app = express();
   let forceFallbackMode = false;
   const isProd = process.env.NODE_ENV === "production";
-  const allowedOrigin = process.env.FRONTEND_ORIGIN?.trim() || (isProd ? "" : "http://localhost:5173");
+  const rawOrigins = process.env.FRONTEND_ORIGIN?.trim() || (isProd ? "" : "http://localhost:5173");
+  const allowedOrigins = rawOrigins
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
 
   app.use(helmet());
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (allowedOrigin && origin === allowedOrigin) return callback(null, true);
-        return callback(new Error("Not allowed by CORS"));
-      },
-    })
-  );
+  const corsOptions = {
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/+$/, "");
+      if (allowedOrigins.includes(cleanOrigin)) return callback(null, true);
+      return callback(new Error("Not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-webhook-key"],
+  };
+  app.use(cors(corsOptions));
+  app.options("*", cors(corsOptions));
   app.use(express.json({ limit: "64kb" }));
 
   // Response-time telemetry

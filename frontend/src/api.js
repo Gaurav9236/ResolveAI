@@ -102,10 +102,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  reviewTicket: (id, decision, reviewerNote = "") =>
+  reviewTicket: (id, decision, reviewerNote = "", checklist = null) =>
     request(`/api/tickets/${encodeURIComponent(id)}/review`, {
       method: "POST",
-      body: JSON.stringify({ decision, reviewerNote }),
+      body: JSON.stringify({
+        decision,
+        reviewerNote,
+        ...(checklist ? { checklist } : {}),
+      }),
     }),
   replyToTicket: (id, text) =>
     request(`/api/tickets/${encodeURIComponent(id)}/reply`, {
@@ -181,4 +185,45 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ destinationQueue }),
     }),
+
+  // Student Experience
+  searchKb: (q = "", category = "") => {
+    const qs = new URLSearchParams();
+    if (q) qs.set("q", q);
+    if (category && category !== "all") qs.set("category", category);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request(`/api/kb/search${suffix}`);
+  },
+  escalateTicket: (id) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/escalate`, { method: "POST" }),
+  resolveTicket: (id) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/resolve`, { method: "POST" }),
+  submitFeedback: (id, rating, comment = "") =>
+    request(`/api/tickets/${encodeURIComponent(id)}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ rating, comment }),
+    }),
+  updatePreferences: (payload) =>
+    request("/api/auth/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  // Reviewer/Admin Ops
+  claimTicket: (id) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/claim`, { method: "POST" }),
+  releaseTicket: (id) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/release`, { method: "POST" }),
+  markDuplicate: (id, duplicateOf) =>
+    request(`/api/tickets/${encodeURIComponent(id)}/mark-duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ duplicateOf }),
+    }),
+  bulkAction: (payload) =>
+    request("/api/tickets/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  analyticsFiltered: (hideDemo = false) =>
+    request(`/api/analytics${hideDemo ? "?hideDemo=true" : ""}`),
 };

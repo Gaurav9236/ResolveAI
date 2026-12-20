@@ -114,7 +114,9 @@ export function toStudentView(record, config) {
     config?.routing?.queues?.[out.destinationQueue]?.label || out.destinationQueue;
 
   let statusLabel = "Received";
-  if (record.status === "approved") {
+  if (record.status === "resolved_by_student") {
+    statusLabel = "Marked as resolved by you.";
+  } else if (record.status === "approved") {
     statusLabel = "Approved (simulated only — no real payment or account was changed).";
   } else if (record.status === "rejected") {
     statusLabel = "Closed — reviewer declined this request. See reviewer message below.";
@@ -123,7 +125,7 @@ export function toStudentView(record, config) {
   } else if (record.status === "pending_human_review") {
     statusLabel = `Sent to ${queueLabel}, a reviewer will check this. No refund or change has been executed yet.`;
   } else if (record.status === "escalated") {
-    statusLabel = `Escalated to ${queueLabel} — a support specialist will follow up.`;
+    statusLabel = `With ${queueLabel} — a support specialist will follow up.`;
   } else if (record.status === "ai_resolved") {
     statusLabel = "Answered — see reply below.";
   }
@@ -132,7 +134,44 @@ export function toStudentView(record, config) {
     id,
     label: rf[id]?.label || id,
     question: rf[id]?.question || `Please provide ${id}.`,
+    example: rf[id]?.example || null,
+    sensitive: Boolean(rf[id]?.sensitive),
+    pattern: rf[id]?.pattern || null,
   }));
+
+  // Derive progress stepper strictly from real audit / status state (never hardcoded)
+  const isResolved = ["approved", "rejected", "resolved_by_student", "resolved_by_incident"].includes(record.status);
+  const withTeam = Boolean(
+    record.studentEscalated ||
+    out.needsHuman ||
+    ["pending_human_review", "escalated", "approved", "rejected"].includes(record.status) ||
+    record.lastReviewerId
+  );
+  const teamLabel = queueLabel ? `With ${queueLabel}` : "With Support team";
+  const stepper = [
+    { key: "received", label: "Received", done: true, active: false },
+    {
+      key: "reviewed",
+      label: "Reviewed by assistant",
+      done: Boolean(record.audit?.createdAt),
+      active: !withTeam && !isResolved,
+    },
+    {
+      key: "team",
+      label: teamLabel,
+      done: withTeam && isResolved,
+      active: withTeam && !isResolved,
+    },
+    {
+      key: "resolved",
+      label: "Resolved",
+      done: isResolved,
+      active: false,
+    },
+  ];
+
+  const canEscalate =
+    record.status === "ai_resolved" && !record.studentEscalated && !record.studentResolved;
 
   return {
     ticketId: out.ticketId,
@@ -156,6 +195,12 @@ export function toStudentView(record, config) {
       ? "This looks time-sensitive, we flagged it as urgent."
       : null,
     hasUnreadReply: Boolean(record.studentHasUnreadReply),
+    slaTargetMinutes: typeof record.slaTargetMinutes === "number" ? record.slaTargetMinutes : null,
+    stepper,
+    canEscalate,
+    studentEscalated: Boolean(record.studentEscalated),
+    studentResolved: Boolean(record.studentResolved),
+    studentFeedback: record.studentFeedback || null,
     thread: (record.thread || []).map((m) => ({
       role: m.role,
       text: m.text,
@@ -164,7 +209,7 @@ export function toStudentView(record, config) {
         m.role === "reviewer"
           ? m.authorName || "Support reviewer"
           : m.role === "agent"
-          ? "Automated assistant"
+          ? "Support Assistant"
           : null,
     })),
   };

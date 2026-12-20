@@ -6,6 +6,13 @@
       "title": "Duplicate Payment",
       "category": "billing",
       "policy": "Duplicate payments are never automatically refunded. Collect the student's transaction_reference and route the ticket to billing_review. Any refund request remains pending_approval until a human reviewer verifies the transaction and approves it.",
+      "studentGuidance": {
+        "steps": [
+          "Keep your payment receipt handy with the transaction reference ID.",
+          "Share the transaction reference here so our Billing team can review both charges."
+        ],
+        "note": "Duplicate payments are never refunded automatically; a reviewer checks and approves them first."
+      },
       "requiredFields": ["transaction_reference"],
       "optionalFields": ["student_id"],
       "routeTo": "billing_review",
@@ -20,6 +27,13 @@
       "title": "Registration Guidelines",
       "category": "registration",
       "policy": "For blocked course registration or registration errors, ask for student_id and error_message. Optionally ask for registration_semester to help staff locate the term faster. Route blocked registration cases to registration_support.",
+      "studentGuidance": {
+        "steps": [
+          "Note the exact error message or code shown during registration.",
+          "Share your Student ID and that error message so Registration Support can look into it."
+        ],
+        "note": "Sharing the semester is optional but helps locate your term faster."
+      },
       "requiredFields": ["student_id", "error_message"],
       "optionalFields": ["registration_semester"],
       "routeTo": "registration_support",
@@ -34,6 +48,13 @@
       "title": "Portal Technical Issues",
       "category": "technical",
       "policy": "Check mock system status in system-status.json before triaging portal issues. If portalOutage is true (widespread outage), classify the ticket as a technical incident, escalate to it_support with requiresHuman set to true, and inform the student that IT support is handling the incident.",
+      "studentGuidance": {
+        "steps": [
+          "Refresh the portal page and try signing in again later if an outage is active.",
+          "If the portal is operating normally for others, share your Student ID and the error you see."
+        ],
+        "note": "During widespread outages, IT Support handles the incident together so you do not need to send extra details."
+      },
       "requiredFields": [],
       "optionalFields": ["student_id", "error_message"],
       "routeTo": "it_support",
@@ -48,6 +69,13 @@
       "title": "Admit Card",
       "category": "examination",
       "policy": "Students should download their admit card from the Exam section of the student portal. If the admit card is unavailable, missing, or contains an error, route the request to examination_support.",
+      "studentGuidance": {
+        "steps": [
+          "Open the student portal and go to the Exam section.",
+          "Download your admit card directly from there."
+        ],
+        "note": "If it is unavailable, missing, or shows an error, reply here and Examination Support will review it."
+      },
       "requiredFields": [],
       "optionalFields": ["student_id"],
       "routeTo": "examination_support",
@@ -62,6 +90,13 @@
       "title": "Account Access",
       "category": "account_access",
       "policy": "Direct students to use the official self-service password reset process on the portal login page. Never ask for, accept, store, or display passwords, OTPs, or one-time verification codes. Escalate persistent lockouts to it_support.",
+      "studentGuidance": {
+        "steps": [
+          "Open the portal login page.",
+          "Use the official self-service password reset process to regain access."
+        ],
+        "note": "Never share passwords, OTPs, or one-time verification codes."
+      },
       "requiredFields": [],
       "optionalFields": ["student_id"],
       "routeTo": "it_support",
@@ -76,6 +111,13 @@
       "title": "Scholarship Support",
       "category": "scholarship",
       "policy": "For scholarship status, disbursement, or eligibility inquiries, ask for application_reference if it is missing from the ticket and route the ticket to scholarship_support.",
+      "studentGuidance": {
+        "steps": [
+          "Locate your scholarship application reference number.",
+          "Share it here so Scholarship Support can review your status or disbursement inquiry."
+        ],
+        "note": "Providing the application reference helps route your inquiry faster."
+      },
       "requiredFields": ["application_reference"],
       "optionalFields": ["student_id"],
       "routeTo": "scholarship_support",
@@ -90,6 +132,13 @@
       "title": "Payment Record Correction",
       "category": "billing",
       "policy": "TEAM-AUTHORED FICTIONAL ARTICLE: Payment record corrections (e.g. misapplied fees, incorrect payer details, ledger adjustments) are sensitive financial operations. They require human identity and document verification, must never be auto-executed, and must always be routed to billing_review with status pending_approval.",
+      "studentGuidance": {
+        "steps": [
+          "Prepare your Student ID and the payment transaction reference.",
+          "Wait for our Billing team to complete identity and document verification."
+        ],
+        "note": "Record corrections are sensitive and are never updated automatically."
+      },
       "requiredFields": ["student_id", "transaction_reference"],
       "optionalFields": [],
       "routeTo": "billing_review",
@@ -104,6 +153,13 @@
       "title": "Payment Amount Discrepancy",
       "category": "billing",
       "policy": "TEAM-AUTHORED FICTIONAL ARTICLE: When the amount a student reports paying differs from the amount displayed on the student portal (payment discrepancy), never auto-adjust the ledger. Collect the transaction_reference and amount paid, route the ticket to billing_review with status pending_approval, and escalate to a human billing reviewer.",
+      "studentGuidance": {
+        "steps": [
+          "Share the transaction reference ID from your receipt.",
+          "Confirm the exact amount you paid so our Billing team can compare both records."
+        ],
+        "note": "Displayed amounts are never adjusted automatically before human verification."
+      },
       "requiredFields": ["transaction_reference", "amount"],
       "optionalFields": ["student_id"],
       "routeTo": "billing_review",

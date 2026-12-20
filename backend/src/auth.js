@@ -106,6 +106,8 @@ export function sanitizeUser(user) {
     role: user.role,
     active: user.active !== false,
     mustChangePassword: Boolean(user.mustChangePassword),
+    preferredLanguage: user.preferredLanguage || "en",
+    notificationPrefs: user.notificationPrefs || { inApp: true, email: true, sms: false },
   };
 }
 

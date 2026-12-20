@@ -30,6 +30,14 @@ function docToTicketRecord(doc) {
     studentHasUnreadReply: Boolean(doc.studentHasUnreadReply),
     lastReviewerId: doc.lastReviewerId ?? null,
     lastReviewerName: doc.lastReviewerName ?? null,
+    studentEscalated: Boolean(doc.studentEscalated),
+    studentResolved: Boolean(doc.studentResolved),
+    studentFeedback: doc.studentFeedback ?? null,
+    isDemo: Boolean(doc.isDemo),
+    assignedTo: doc.assignedTo ?? null,
+    assignedToName: doc.assignedToName ?? null,
+    claimedAt: doc.claimedAt ?? null,
+    duplicateOf: doc.duplicateOf ?? null,
     createdAt: doc.createdAt instanceof Date ? doc.createdAt.toISOString() : doc.createdAt || null,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : doc.updatedAt || null,
   };
@@ -66,6 +74,14 @@ function buildTicketDocFields(record) {
     studentHasUnreadReply: Boolean(record.studentHasUnreadReply),
     lastReviewerId: record.lastReviewerId ?? null,
     lastReviewerName: record.lastReviewerName ?? null,
+    studentEscalated: Boolean(record.studentEscalated),
+    studentResolved: Boolean(record.studentResolved),
+    studentFeedback: record.studentFeedback ?? null,
+    isDemo: Boolean(record.isDemo),
+    assignedTo: record.assignedTo ?? null,
+    assignedToName: record.assignedToName ?? null,
+    claimedAt: record.claimedAt ?? null,
+    duplicateOf: record.duplicateOf ?? null,
   };
 }
 

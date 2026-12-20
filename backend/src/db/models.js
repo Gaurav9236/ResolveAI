@@ -59,6 +59,14 @@ const ticketSchema = new Schema(
     studentHasUnreadReply: { type: Boolean, default: false },
     lastReviewerId: { type: String, default: null },
     lastReviewerName: { type: String, default: null },
+    studentEscalated: { type: Boolean, default: false },
+    studentResolved: { type: Boolean, default: false },
+    studentFeedback: { type: Schema.Types.Mixed, default: null },
+    isDemo: { type: Boolean, default: false },
+    assignedTo: { type: String, default: null },
+    assignedToName: { type: String, default: null },
+    claimedAt: { type: String, default: null },
+    duplicateOf: { type: String, default: null },
   },
   {
     collection: "tickets",
@@ -123,6 +131,8 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true },
     active: { type: Boolean, default: true },
     mustChangePassword: { type: Boolean, default: false },
+    preferredLanguage: { type: String, enum: ["en", "hinglish", "hi"], default: "en" },
+    notificationPrefs: { type: Schema.Types.Mixed, default: { inApp: true, email: true, sms: false } },
   },
   {
     collection: "users",

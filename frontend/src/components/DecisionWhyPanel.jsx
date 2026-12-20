@@ -1,5 +1,5 @@
-import React from "react";
-import { CheckCircle2, MinusCircle, ShieldCheck, ShieldAlert, Cpu, FileText } from "lucide-react";
+import React, { useState } from "react";
+import { CheckCircle2, MinusCircle, ShieldCheck, ShieldAlert, Cpu, FileText, ChevronDown, ChevronUp } from "lucide-react";
 
 export function EngineBadges({ audit }) {
   const engine = audit?.engineLabel || (audit?.engineUsed === "groq" ? "Groq" : "Fallback");
@@ -25,8 +25,11 @@ export function EngineBadges({ audit }) {
 }
 
 export default function DecisionWhyPanel({ record }) {
+  const [showSkipped, setShowSkipped] = useState(false);
   const audit = record?.audit || {};
   const trace = audit.decisionTrace || [];
+  const firedRule = trace.find((s) => s.matched) || null;
+  const skippedRules = trace.filter((s) => !s.matched);
   const urg = audit.urgencyCalculation;
   const conf = audit.confidenceBreakdown;
   const guardTriggered = Boolean(audit.replyGuardrailTriggered);
@@ -38,6 +41,28 @@ export default function DecisionWhyPanel({ record }) {
         <h3 className="text-sm font-semibold">Why this decision?</h3>
         <EngineBadges audit={audit} />
       </div>
+
+      {/* Decided By — FIRED rule FIRST! */}
+      {firedRule && (
+        <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-3.5 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                Decided by · <span className="font-mono">{firedRule.ruleId}</span>
+              </div>
+              <div className="text-xs font-medium text-emerald-950 dark:text-emerald-100 mt-0.5">
+                {firedRule.description}
+              </div>
+            </div>
+          </div>
+          {firedRule.evidence && (
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-900 border border-emerald-200 dark:border-emerald-500/30 shrink-0">
+              {firedRule.evidence}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Urgency + Confidence + Guardrail Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -108,39 +133,39 @@ export default function DecisionWhyPanel({ record }) {
         </div>
       </div>
 
-      {/* Ordered Rules Trace */}
-      {trace.length > 0 && (
+      {/* Collapsible Skipped Rules */}
+      {skippedRules.length > 0 && (
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 mb-2">
-            Ordered Rule Evaluation Trace
-          </div>
-          <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-            {trace.map((step) => (
-              <div
-                key={step.ruleId}
-                className={`flex items-start justify-between gap-3 px-3 py-2 rounded-lg border text-xs ${
-                  step.matched
-                    ? "bg-emerald-50/70 border-emerald-200 text-emerald-950 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200"
-                    : "bg-zinc-50/60 border-zinc-200/70 text-zinc-500 dark:bg-zinc-950/40 dark:border-zinc-800/80 dark:text-zinc-500"
-                }`}
-              >
-                <div className="flex items-start gap-2 min-w-0">
-                  {step.matched ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  ) : (
+          <button
+            type="button"
+            onClick={() => setShowSkipped((s) => !s)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+          >
+            {showSkipped ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showSkipped ? "Hide" : "Show"} {skippedRules.length} skipped rules
+          </button>
+
+          {showSkipped && (
+            <div className="mt-2 space-y-1.5 max-h-64 overflow-y-auto pr-1">
+              {skippedRules.map((step) => (
+                <div
+                  key={step.ruleId}
+                  className="flex items-start justify-between gap-3 px-3 py-2 rounded-lg border text-xs bg-zinc-50/60 border-zinc-200/70 text-zinc-500 dark:bg-zinc-950/40 dark:border-zinc-800/80 dark:text-zinc-400"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
                     <MinusCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="font-mono text-[11px] font-semibold">{step.ruleId}</div>
-                    <div className="text-[11px]">{step.description}</div>
+                    <div className="min-w-0">
+                      <div className="font-mono text-[11px] font-semibold">{step.ruleId}</div>
+                      <div className="text-[11px]">{step.description}</div>
+                    </div>
                   </div>
+                  <span className="font-mono text-[10px] shrink-0 max-w-[200px] truncate opacity-80">
+                    {step.evidence}
+                  </span>
                 </div>
-                <span className="font-mono text-[10px] shrink-0 max-w-[180px] truncate opacity-80">
-                  {step.evidence}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

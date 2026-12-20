@@ -165,14 +165,14 @@ export function evaluateRules({
 
   // Rule 2b: Informational policy question (Task 2b)
   if (!fired && isPolicyQuestion && primaryArticle.id === "BILL-02") {
-    trace("R2B_POLICY_QUESTION", "Informational policy question → direct answer from BILL-02", true, `intent=${extraction.intent}`);
+    trace("R2B_POLICY_QUESTION", "Informational policy question → direct answer from the matched article", true, `article=${primaryArticle.id}, intent=${extraction.intent}`);
     destinationQueue = "billing_review";
     needsHuman = false;
     proposedAction = null;
     actionStatus = "none";
     escalationReason = null;
   } else {
-    trace("R2B_POLICY_QUESTION", "Informational policy question → direct answer from BILL-02", false, fired ? "skipped" : `intent=${extraction.intent}`);
+    trace("R2B_POLICY_QUESTION", "Informational policy question → direct answer from the matched article", false, `intent=${extraction.intent}, article=${primaryArticle?.id || "none"}`);
   }
 
   // Rule 3: Duplicate payment (BILL-02)

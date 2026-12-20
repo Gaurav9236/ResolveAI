@@ -38,6 +38,8 @@ const SafetyArenaView = lazy(() => import("./components/SafetyArenaView.jsx"));
 const TestsView = lazy(() => import("./components/TestsView.jsx"));
 const AdminUsersView = lazy(() => import("./components/AdminUsersView.jsx"));
 const NotificationsView = lazy(() => import("./components/NotificationsView.jsx"));
+const HelpCenterView = lazy(() => import("./components/HelpCenterView.jsx"));
+const StudentSettingsView = lazy(() => import("./components/StudentSettingsView.jsx"));
 const SettingsView = lazy(() => import("./components/SettingsView.jsx"));
 
 function PageSkeleton() {
@@ -111,6 +113,7 @@ export default function App() {
   const [demos, setDemos] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [raisePrefill, setRaisePrefill] = useState({ topic: "", text: "" });
   const [apiError, setApiError] = useState("");
 
   function showToast(message, type = "success") {
@@ -287,8 +290,8 @@ export default function App() {
     const res = await api.createTicket({ text });
     await refreshAll();
     const sv = res.studentView || res;
-    if (sv?.ticketId) showToast(`Ticket ${sv.ticketId} submitted.`);
-    return sv;
+    if (sv?.ticketId && !res.duplicate) showToast(`Ticket ${sv.ticketId} submitted.`);
+    return res.duplicate ? res : sv;
   }
 
   async function handleRunDemo(caseId) {
@@ -298,8 +301,8 @@ export default function App() {
     return res;
   }
 
-  async function handleReview(ticketId, decision, note) {
-    const updated = await api.reviewTicket(ticketId, decision, note);
+  async function handleReview(ticketId, decision, note, checklist = null) {
+    const updated = await api.reviewTicket(ticketId, decision, note, checklist);
     await refreshAll();
     showToast(
       decision === "approve"
@@ -460,78 +463,84 @@ export default function App() {
             </button>
           </div>
 
-          {/* Primary Navigation */}
-          <nav className="space-y-1 overflow-y-auto pr-1 flex-1">
-            {mainNavItems.map((item) => {
-              const Icon = item.icon;
-              const active =
-                page === item.id ||
-                (page === "ticket_detail" && item.id === "tickets") ||
-                (page === "student_ticket_detail" && item.id === "my_tickets");
-              const label = item.id === "overview" ? "Dashboard" : item.label;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13.5px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-                    active
-                      ? "font-semibold text-[#141417] dark:text-white bg-zinc-100/90 dark:bg-zinc-800/80"
-                      : "font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                  }`}
-                >
-                  <Icon
-                    className={`w-[18px] h-[18px] shrink-0 ${
-                      active ? "text-[#141417] dark:text-white" : "text-zinc-400 dark:text-zinc-500"
-                    }`}
-                  />
-                  <span className="truncate">{label}</span>
-                  {item.id === "review" && pendingApprovals.length > 0 && (
-                    <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1C1D20] text-white dark:bg-white dark:text-zinc-900">
-                      {pendingApprovals.length}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          {/* Primary Navigation — grouped & properly scrollable (no overlapping bottom card!) */}
+          <nav className="overflow-y-auto pr-1 flex-1 min-h-0 space-y-4">
+            {isStudent ? (
+              <div className="space-y-1">
+                {mainNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    page === item.id ||
+                    (page === "student_ticket_detail" && item.id === "my_tickets");
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigate(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13.5px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
+                        active
+                          ? "font-semibold text-[#141417] dark:text-white bg-zinc-100/90 dark:bg-zinc-800/80"
+                          : "font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                      }`}
+                    >
+                      <Icon className={`w-[18px] h-[18px] shrink-0 ${active ? "text-[#141417] dark:text-white" : "text-zinc-400 dark:text-zinc-500"}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              [
+                { title: "Work", ids: ["overview", "review", "tickets", "notifications"] },
+                { title: "Insights", ids: ["analytics"] },
+                { title: "AI Lab", ids: ["agent", "flip", "safety", "workflow"] },
+                { title: "Admin", ids: ["users", "tests"] },
+              ].map((group) => {
+                const groupItems = group.ids
+                  .map((id) => navItems.find((n) => n.id === id))
+                  .filter(Boolean);
+                if (groupItems.length === 0) return null;
+                return (
+                  <div key={group.title} className="space-y-1">
+                    <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      {group.title}
+                    </div>
+                    {groupItems.map((item) => {
+                      const Icon = item.icon;
+                      const active =
+                        page === item.id ||
+                        (page === "ticket_detail" && item.id === "tickets");
+                      const label = item.id === "overview" ? "Dashboard" : item.label;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => navigate(item.id)}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
+                            active
+                              ? "font-semibold text-[#141417] dark:text-white bg-zinc-100/90 dark:bg-zinc-800/80"
+                              : "font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                          }`}
+                        >
+                          <Icon className={`w-[17px] h-[17px] shrink-0 ${active ? "text-[#141417] dark:text-white" : "text-zinc-400 dark:text-zinc-500"}`} />
+                          <span className="truncate">{label}</span>
+                          {item.id === "review" && pendingApprovals.length > 0 && (
+                            <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1C1D20] text-white dark:bg-white dark:text-zinc-900">
+                              {pendingApprovals.length}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
           </nav>
         </div>
 
-        {/* Bottom Feature Card + Utility Links */}
-        <div className="pt-4 space-y-4">
-          {/* Dark Matte Feature Card (matches reference "Upgrade To Pro" card — 100% real actions!) */}
-          <div className="hero-charcoal rounded-[20px] p-4 text-white text-center shadow-lg shadow-zinc-900/15">
-            <div className="relative z-10 space-y-2">
-              <div className="text-[13px] font-semibold tracking-tight">
-                {isStudent ? "Need Help Fast?" : "Guided Demo"}
-              </div>
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                {isStudent
-                  ? "Submit a request and track replies in real time."
-                  : "Walk through all 5 live triage cases step by step."}
-              </p>
-              <button
-                type="button"
-                onClick={() => (isStudent ? navigate("raise") : setGuidedOpen(true))}
-                className="w-full mt-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#6E7077] hover:bg-[#80828A] text-white text-xs font-medium transition-colors"
-              >
-                {isStudent ? (
-                  <>
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    Raise Ticket
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3 h-3 fill-current" />
-                    Start Tour
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Utility Links: Settings, Help Center, Log out */}
-          <div className="space-y-0.5 pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
+        {/* Bottom Utility Links (clean, never clips nav items!) */}
+        <div className="pt-3 mt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-0.5 shrink-0">
             {canAccessPage("settings", user.role) && (
               <button
                 type="button"
@@ -566,7 +575,6 @@ export default function App() {
               <LogOut className="w-[17px] h-[17px]" />
               Log out
             </button>
-          </div>
         </div>
       </aside>
 
@@ -801,15 +809,26 @@ export default function App() {
                     tickets={tickets}
                     portalOutage={Boolean(systemStatus?.portalOutage)}
                     activeIncident={activeIncident}
-                    onRaiseTicket={() => navigate("raise")}
+                    onRaiseTicket={() => {
+                      setRaisePrefill({ topic: "", text: "" });
+                      navigate("raise");
+                    }}
+                    onRaiseWithTemplate={(topic, text) => {
+                      setRaisePrefill({ topic, text });
+                      navigate("raise");
+                    }}
                     onViewAll={() => navigate("my_tickets")}
                     onOpenTicket={openTicket}
                   />
                 )}
                 {page === "raise" && isStudent && (
                   <RaiseTicketView
+                    key={`${raisePrefill.topic}:${raisePrefill.text}`}
+                    initialTopic={raisePrefill.topic}
+                    initialText={raisePrefill.text}
                     onSubmitTicket={handleStudentSubmit}
                     onOpenTicket={openTicket}
+                    onBackHome={() => navigate("home")}
                   />
                 )}
                 {page === "my_tickets" && isStudent && (
@@ -859,10 +878,22 @@ export default function App() {
                   />
                 )}
                 {page === "agent" && <AiAgentView onCreateTicket={handleCreateTicket} />}
-                {page === "kb" && <KbView kb={kb} />}
+                {page === "kb" && (
+                  isStudent ? (
+                    <HelpCenterView
+                      onRaiseWithPrefill={(prefillText) => {
+                        setRaisePrefill({ topic: "", text: prefillText || "" });
+                        navigate("raise");
+                      }}
+                    />
+                  ) : (
+                    <KbView kb={kb} />
+                  )
+                )}
                 {page === "review" && (
                   <ReviewQueueView
                     tickets={tickets}
+                    currentUser={user}
                     onReview={handleReview}
                     onOpenTicket={openTicket}
                     onRefresh={() => {
@@ -884,20 +915,67 @@ export default function App() {
                 {page === "users" && <AdminUsersView />}
                 {page === "tests" && <TestsView />}
                 {page === "settings" && (
-                  <SettingsView
-                    health={health}
-                    systemStatus={systemStatus}
-                    dark={dark}
-                    onToggleTheme={() => setDark((d) => !d)}
-                    onToggleOutage={handleToggleOutage}
-                    onToggleFallback={user.role === "admin" ? handleToggleFallback : null}
-                    onResetStore={user.role === "admin" ? handleResetStore : null}
-                  />
+                  isStudent ? (
+                    <StudentSettingsView
+                      user={user}
+                      dark={dark}
+                      onToggleTheme={() => setDark((d) => !d)}
+                      onUserUpdated={(updatedUser) => {
+                        setUser(updatedUser);
+                        showToast("Preferences saved.");
+                      }}
+                      onLogoutAll={handleLogoutAll}
+                    />
+                  ) : (
+                    <SettingsView
+                      health={health}
+                      systemStatus={systemStatus}
+                      dark={dark}
+                      onToggleTheme={() => setDark((d) => !d)}
+                      onToggleOutage={handleToggleOutage}
+                      onToggleFallback={user.role === "admin" ? handleToggleFallback : null}
+                      onResetStore={user.role === "admin" ? handleResetStore : null}
+                    />
+                  )
                 )}
               </>
             )}
           </Suspense>
         </main>
+
+        {/* Mobile Bottom Navigation for Students */}
+        {isStudent && (
+          <nav
+            aria-label="Student mobile navigation"
+            className="lg:hidden sticky bottom-0 z-20 bg-white/95 dark:bg-[#131316]/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-5 py-1.5 px-1"
+          >
+            {navItems
+              .filter((n) => ["home", "raise", "my_tickets", "notifications", "kb"].includes(n.id))
+              .map((item) => {
+                const Icon = item.icon;
+                const active =
+                  page === item.id ||
+                  (page === "student_ticket_detail" && item.id === "my_tickets");
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={item.label}
+                    onClick={() => navigate(item.id)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium ${
+                      active ? "text-zinc-900 dark:text-white" : "text-zinc-400"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span className="truncate max-w-full">{item.label.replace("Raise a ", "").replace("Help Center", "Help")}</span>
+                    {item.id === "notifications" && unreadCount > 0 && (
+                      <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-rose-500" />
+                    )}
+                  </button>
+                );
+              })}
+          </nav>
+        )}
       </div>
 
       <Suspense fallback={null}>

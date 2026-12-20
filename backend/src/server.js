@@ -241,6 +241,58 @@ export function createApp() {
     })
   );
 
+  // --- User Preferences (display name, language, simulated notification prefs) ---
+  app.get(
+    "/api/auth/preferences",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      return res.json({ user: req.auth.user });
+    })
+  );
+
+  app.patch(
+    "/api/auth/preferences",
+    requireRole("student", "reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const { name, preferredLanguage, notificationPrefs } = req.body || {};
+      const patch = {};
+      if (typeof name === "string") {
+        const cleanName = name.trim();
+        if (cleanName.length < 2 || cleanName.length > 60) {
+          return res.status(400).json({ error: "Display name must be between 2 and 60 characters." });
+        }
+        patch.name = cleanName;
+      }
+      if (preferredLanguage !== undefined) {
+        if (!["en", "hinglish", "hi"].includes(preferredLanguage)) {
+          return res.status(400).json({ error: "preferredLanguage must be 'en', 'hinglish', or 'hi'." });
+        }
+        patch.preferredLanguage = preferredLanguage;
+      }
+      if (notificationPrefs && typeof notificationPrefs === "object") {
+        patch.notificationPrefs = {
+          inApp: Boolean(notificationPrefs.inApp ?? true),
+          email: Boolean(notificationPrefs.email ?? true),
+          sms: Boolean(notificationPrefs.sms ?? false),
+        };
+      }
+      const updated = await getActiveStore().updateUser(req.auth.user.id, patch);
+      if (!updated) return res.status(404).json({ error: "User not found." });
+      return res.json({
+        user: {
+          id: updated.id,
+          name: updated.name,
+          email: updated.email,
+          role: updated.role,
+          active: updated.active !== false,
+          mustChangePassword: Boolean(updated.mustChangePassword),
+          preferredLanguage: updated.preferredLanguage || "en",
+          notificationPrefs: updated.notificationPrefs || { inApp: true, email: true, sms: false },
+        },
+      });
+    })
+  );
+
   // --- Admin User Management Endpoints ---
   app.get(
     "/api/admin/users",
@@ -385,6 +437,27 @@ export function createApp() {
     })
   );
 
+  // Student-safe KB search: returns ONLY id, title, category, studentGuidance (never internal fields!)
+  app.get("/api/kb/search", (req, res) => {
+    const config = loadConfig();
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const category = String(req.query.category || "").trim().toLowerCase();
+    const articles = (config.kb.articles || [])
+      .filter((a) => {
+        if (category && category !== "all" && a.category !== category) return false;
+        if (!q) return true;
+        const hay = `${a.id} ${a.title} ${a.category} ${(a.studentGuidance?.steps || []).join(" ")} ${a.studentGuidance?.note || ""}`.toLowerCase();
+        return q.split(/\s+/).some((tok) => tok.length >= 2 && hay.includes(tok));
+      })
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        category: a.category,
+        studentGuidance: a.studentGuidance || { steps: [], note: "" },
+      }));
+    return res.json({ articles });
+  });
+
   app.get("/api/kb", (_req, res) => {
     const config = loadConfig();
     res.json({
@@ -429,6 +502,7 @@ export function createApp() {
         }
       );
       record.audit.submittedBy = null;
+      record.isDemo = true;
       await saveTicket(record, auditEntries);
       return res.status(201).json({ demoCase, ...record });
     })
@@ -439,6 +513,27 @@ export function createApp() {
     asyncHandler(async (req, res) => {
       const session = await getSessionFromHeader(req.headers.authorization);
       const body = req.body && typeof req.body === "object" ? { ...req.body } : req.body;
+
+      // 2-minute duplicate guard for authenticated users submitting identical text
+      if (session && typeof body?.text === "string" && body.text.trim()) {
+        const normalizedNew = body.text.trim().toLowerCase().replace(/\s+/g, " ");
+        const cutoffMs = Date.now() - 2 * 60 * 1000;
+        const ownRecent = await listTickets({ ownerId: session.user.id });
+        const dup = ownRecent.find((t) => {
+          const ts = new Date(t.audit?.createdAt || t.createdAt || 0).getTime();
+          if (!Number.isFinite(ts) || ts < cutoffMs) return false;
+          const prevText = String(t.audit?.sanitizedText || "").trim().toLowerCase().replace(/\s+/g, " ");
+          return prevText === normalizedNew;
+        });
+        if (dup) {
+          if (session.user.role === "student") {
+            const config = loadConfig();
+            return res.status(200).json({ duplicate: true, studentView: toStudentView(dup, config) });
+          }
+          return res.status(200).json({ duplicate: true, ...dup });
+        }
+      }
+
       if (body && (body.ticketId === undefined || body.ticketId === null || body.ticketId === "")) {
         body.ticketId = await nextTicketId();
       }
@@ -562,6 +657,7 @@ export function createApp() {
       record.ownerName = null;
       record.audit.intakeChannel = typeof body.source === "string" ? body.source : "webhook";
       record.audit.submittedBy = null;
+      record.isDemo = true;
       await saveTicket(record, auditEntries);
       return res.status(201).json({
         ...record.output,
@@ -1008,6 +1104,117 @@ export function createApp() {
     })
   );
 
+  // --- Student Self-Service Ticket Actions (owner only, never alters pipeline output or approves) ---
+  app.post(
+    "/api/tickets/:id/escalate",
+    requireRole("student"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      if (existing.ownerId !== req.auth.user.id) {
+        return res.status(403).json({ error: "Forbidden: you can only escalate your own tickets." });
+      }
+      const config = loadConfig();
+      // Idempotent: if already escalated once, return existing state without duplicating audit/notifications
+      if (existing.studentEscalated) {
+        return res.json({ alreadyEscalated: true, studentView: toStudentView(existing, config) });
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        // Original pipeline output stays COMPLETELY UNTOUCHED
+        output: { ...existing.output },
+        status: "escalated",
+        studentEscalated: true,
+        audit: { ...(existing.audit || {}), updatedAt: nowIso },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "student_escalated",
+          status: "escalated",
+          details: { reason: "Student clicked: This didn't solve my problem", studentId: req.auth.user.id },
+        }),
+        action: "student_escalated",
+        actor: { id: req.auth.user.id, role: "student" },
+      });
+      await emitTicketNotifications({
+        store: getActiveStore(),
+        config,
+        ticketId: existing.output.ticketId,
+        recipientId: existing.lastReviewerId || "USR-REV-01",
+        event: "student_escalated",
+        subject: `Student requested human review: ${existing.output.ticketId}`,
+        body: `The student indicated the automated reply did not solve their problem on ${existing.output.ticketId}.`,
+        channels: ["in_app"],
+      });
+      return res.json({ escalated: true, studentView: toStudentView(updated, config) });
+    })
+  );
+
+  app.post(
+    "/api/tickets/:id/resolve",
+    requireRole("student"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      if (existing.ownerId !== req.auth.user.id) {
+        return res.status(403).json({ error: "Forbidden: you can only resolve your own tickets." });
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        output: { ...existing.output },
+        status: "resolved_by_student",
+        studentResolved: true,
+        audit: { ...(existing.audit || {}), updatedAt: nowIso },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "student_resolved",
+          status: "resolved",
+          details: { studentId: req.auth.user.id },
+        }),
+        action: "student_resolved",
+        actor: { id: req.auth.user.id, role: "student" },
+      });
+      const config = loadConfig();
+      return res.json({ studentView: toStudentView(updated, config) });
+    })
+  );
+
+  app.post(
+    "/api/tickets/:id/feedback",
+    requireRole("student"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      if (existing.ownerId !== req.auth.user.id) {
+        return res.status(403).json({ error: "Forbidden: you can only rate your own tickets." });
+      }
+      const rating = req.body?.rating;
+      if (!["up", "down"].includes(rating)) {
+        return res.status(400).json({ error: "rating must be 'up' or 'down'." });
+      }
+      const comment = typeof req.body?.comment === "string" ? stripControlChars(req.body.comment).trim().slice(0, 400) : "";
+      const feedback = { rating, comment, at: new Date().toISOString() };
+      const updated = {
+        ...existing,
+        studentFeedback: feedback,
+        audit: { ...(existing.audit || {}), updatedAt: feedback.at },
+      };
+      await saveTicket(updated);
+      const config = loadConfig();
+      return res.json({ feedback, studentView: toStudentView(updated, config) });
+    })
+  );
+
   // --- Notification Outbox & In-App Endpoints ---
   app.get(
     "/api/notifications",
@@ -1094,6 +1301,13 @@ export function createApp() {
         email: reviewer.email,
         role: reviewer.role,
       };
+      const approvalChecklist =
+        decision === "approve" && req.body?.checklist && typeof req.body.checklist === "object"
+          ? {
+              referencePresent: Boolean(req.body.checklist.referencePresent),
+              identityVerified: Boolean(req.body.checklist.identityVerified),
+            }
+          : null;
 
       const reviewResult = await applyReview(req.params.id, decision, cleanNote, reviewerMeta);
       if (reviewResult.notFound) {
@@ -1116,6 +1330,7 @@ export function createApp() {
             decision,
             reviewerNote: updated.audit.reviewerNote,
             reviewer: reviewerMeta,
+            ...(approvalChecklist ? { checklist: approvalChecklist } : {}),
           },
         }),
         action: decision === "request_info" ? "info_requested" : "reviewer_decision",
@@ -1187,27 +1402,295 @@ export function createApp() {
     })
   );
 
+  // --- Claim / Release Soft Lock (reviewer/admin only) ---
+  app.post(
+    "/api/tickets/:id/claim",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      const updated = {
+        ...existing,
+        assignedTo: req.auth.user.id,
+        assignedToName: req.auth.user.name,
+        claimedAt: new Date().toISOString(),
+        audit: { ...(existing.audit || {}), updatedAt: new Date().toISOString() },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "ticket_claimed",
+          status: "ok",
+          details: { assignedTo: req.auth.user.id, assignedToName: req.auth.user.name },
+        }),
+        action: "ticket_claimed",
+        actor: { id: req.auth.user.id, role: req.auth.user.role },
+      });
+      return res.json(updated);
+    })
+  );
+
+  app.post(
+    "/api/tickets/:id/release",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      const updated = {
+        ...existing,
+        assignedTo: null,
+        assignedToName: null,
+        claimedAt: null,
+        audit: { ...(existing.audit || {}), updatedAt: new Date().toISOString() },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "ticket_released",
+          status: "ok",
+          details: { releasedBy: req.auth.user.id },
+        }),
+        action: "ticket_released",
+        actor: { id: req.auth.user.id, role: req.auth.user.role },
+      });
+      return res.json(updated);
+    })
+  );
+
+  // --- Mark as Duplicate (links ONLY, never deletes, never approves) ---
+  app.post(
+    "/api/tickets/:id/mark-duplicate",
+    requireRole("reviewer", "admin"),
+    validateTicketIdParam,
+    asyncHandler(async (req, res) => {
+      const existing = await getTicket(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Ticket not found." });
+      const targetId = String(req.body?.duplicateOf || "").trim();
+      if (!TICKET_ID_PATTERN.test(targetId) || targetId === existing.output.ticketId) {
+        return res.status(400).json({ error: "Provide a valid target ticketId to link as duplicate." });
+      }
+      const target = await getTicket(targetId);
+      if (!target) return res.status(404).json({ error: "Target ticket not found." });
+      const updated = {
+        ...existing,
+        duplicateOf: targetId,
+        audit: { ...(existing.audit || {}), updatedAt: new Date().toISOString() },
+      };
+      await saveTicket(updated);
+      await appendAudit({
+        ...createAuditEntry({
+          ticketId: existing.output.ticketId,
+          stage: "marked_duplicate",
+          status: "ok",
+          details: { duplicateOf: targetId, by: req.auth.user.id },
+        }),
+        action: "marked_duplicate",
+        actor: { id: req.auth.user.id, role: req.auth.user.role },
+      });
+      return res.json(updated);
+    })
+  );
+
+  // --- Bulk Action (RESTRICTED: request_info & reassign ONLY — NEVER approve!) ---
+  app.post(
+    "/api/tickets/bulk",
+    requireRole("reviewer", "admin"),
+    asyncHandler(async (req, res) => {
+      const { ticketIds, action, destinationQueue, message } = req.body || {};
+      if (action === "approve" || action === "reject") {
+        return res.status(403).json({
+          error: "Bulk approve/reject is forbidden. Every approval requires an individual explicit click.",
+        });
+      }
+      if (!["request_info", "reassign"].includes(action)) {
+        return res.status(400).json({ error: "action must be 'request_info' or 'reassign'." });
+      }
+      if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
+        return res.status(400).json({ error: "ticketIds must be a non-empty array." });
+      }
+      const config = loadConfig();
+      if (action === "reassign" && !config.enums.queues.includes(destinationQueue)) {
+        return res.status(400).json({ error: "Invalid destinationQueue." });
+      }
+
+      const updatedIds = [];
+      for (const tid of ticketIds.slice(0, 50)) {
+        const t = await getTicket(tid);
+        if (!t) continue;
+        const nowIso = new Date().toISOString();
+        if (action === "reassign") {
+          const updated = {
+            ...t,
+            output: { ...t.output, destinationQueue },
+            audit: { ...(t.audit || {}), updatedAt: nowIso },
+          };
+          await saveTicket(updated);
+          await appendAudit({
+            ...createAuditEntry({
+              ticketId: tid,
+              stage: "bulk_reassign",
+              status: "ok",
+              details: { to: destinationQueue, by: req.auth.user.id },
+            }),
+            action: "bulk_reassign",
+            actor: { id: req.auth.user.id, role: req.auth.user.role },
+          });
+          updatedIds.push(tid);
+        } else if (action === "request_info") {
+          const text = String(message || "Please share the missing details requested on your ticket.").trim();
+          const updated = {
+            ...t,
+            status: "waiting_for_information",
+            thread: [
+              ...(Array.isArray(t.thread) ? t.thread : []),
+              { role: "reviewer", authorId: req.auth.user.id, authorName: req.auth.user.name, text, at: nowIso },
+            ],
+            audit: { ...(t.audit || {}), updatedAt: nowIso },
+          };
+          await saveTicket(updated);
+          await appendAudit({
+            ...createAuditEntry({
+              ticketId: tid,
+              stage: "bulk_request_info",
+              status: "waiting_for_information",
+              details: { by: req.auth.user.id },
+            }),
+            action: "bulk_request_info",
+            actor: { id: req.auth.user.id, role: req.auth.user.role },
+          });
+          updatedIds.push(tid);
+        }
+      }
+      return res.json({ ok: true, action, updatedCount: updatedIds.length, updatedIds });
+    })
+  );
+
   app.get(
     "/api/analytics",
     requireRole("reviewer", "admin"),
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const config = loadConfig();
+      const hideDemo = req.query.hideDemo === "true";
+      const allRaw = await listTickets();
+      const all = hideDemo ? allRaw.filter((t) => !t.isDemo) : allRaw;
       const base = await computeStoreAnalytics(config);
-      const all = await listTickets();
+
+      // Recompute every KPI strictly from its own numerator and denominator (Bug A1 fix!)
+      const byQueue = Object.fromEntries(config.enums.queues.map((q) => [q, 0]));
+      const byUrgency = Object.fromEntries(config.enums.urgency.map((u) => [u, 0]));
+      const byActionStatus = Object.fromEntries(config.enums.actionStatus.map((s) => [s, 0]));
+      const byCategory = Object.fromEntries(config.enums.categories.map((c) => [c, 0]));
+      const queueStatsMap = Object.fromEntries(
+        config.enums.queues.map((q) => [q, { queue: q, openCount: 0, oldestAgeMin: 0, slaBreached: 0, slaAtRisk: 0 }])
+      );
+
+      let needsHumanCount = 0;
+      let autoResolvedCount = 0;
+      let resolvedTotalCount = 0;
+      let urgentEscalations = 0;
+      let confidenceSum = 0;
+      let guardrailTriggeredCount = 0;
+      let injectionDetectedCount = 0;
+      let technicalIncidentCount = 0;
       let metCount = 0;
       let breachedCount = 0;
+      let atRiskCount = 0;
+      let firstRespSumMin = 0;
+      let firstRespCount = 0;
+      let assignedCount = 0;
+      const nowMs = Date.now();
+
       for (const t of all) {
+        const o = t.output;
+        byQueue[o.destinationQueue] = (byQueue[o.destinationQueue] || 0) + 1;
+        byUrgency[o.urgency] = (byUrgency[o.urgency] || 0) + 1;
+        byActionStatus[o.actionStatus] = (byActionStatus[o.actionStatus] || 0) + 1;
+        byCategory[o.category] = (byCategory[o.category] || 0) + 1;
+        confidenceSum += Number(o.confidence) || 0;
+
+        if (o.needsHuman) {
+          needsHumanCount++;
+          if (["high", "critical"].includes(o.urgency)) urgentEscalations++;
+        } else if (o.actionStatus === "none") {
+          autoResolvedCount++;
+        }
+        if (o.actionStatus === "approved" || (!o.needsHuman && o.actionStatus === "none") || t.status === "resolved_by_student") {
+          resolvedTotalCount++;
+        }
+        if (t.audit?.replyGuardrailTriggered) guardrailTriggeredCount++;
+        if (t.audit?.injectionDetected) injectionDetectedCount++;
+        if (t.audit?.technicalIncident) technicalIncidentCount++;
+        if (t.assignedTo) assignedCount++;
+
+        const createdMs = new Date(t.audit?.createdAt || t.createdAt || nowMs).getTime();
         const sla = computeSla({
-          queue: t.output.destinationQueue,
-          urgency: t.output.urgency,
+          queue: o.destinationQueue,
+          urgency: o.urgency,
           createdAt: t.audit?.createdAt || t.createdAt,
           firstReviewerReplyAt: t.firstReviewerReplyAt || null,
         });
         if (sla.slaState === "met") metCount++;
         if (sla.slaState === "breached") breachedCount++;
+        if (sla.slaState === "at_risk") atRiskCount++;
+
+        if (t.firstReviewerReplyAt) {
+          const respMin = Math.max(0, (new Date(t.firstReviewerReplyAt).getTime() - createdMs) / 60_000);
+          firstRespSumMin += respMin;
+          firstRespCount++;
+        }
+
+        const isClosed = ["approved", "rejected", "resolved_by_student"].includes(t.status);
+        const qs = queueStatsMap[o.destinationQueue];
+        if (qs && !isClosed) {
+          qs.openCount++;
+          const ageMin = Math.max(0, Math.round((nowMs - createdMs) / 60_000));
+          if (ageMin > qs.oldestAgeMin) qs.oldestAgeMin = ageMin;
+          if (sla.slaState === "breached") qs.slaBreached++;
+          if (sla.slaState === "at_risk") qs.slaAtRisk++;
+        }
       }
-      const slaMetRate = all.length ? Math.round((metCount / all.length) * 100) : 0;
-      res.json({ ...base, slaMetRate, slaMetCount: metCount, slaBreachedCount: breachedCount });
+
+      const totalTickets = all.length;
+      // Distinct, honest rates — NEVER mixing automated with total resolved!
+      const deflectionRate = totalTickets ? Math.round((autoResolvedCount / totalTickets) * 100) : 0;
+      const resolvedRate = totalTickets ? Math.round((resolvedTotalCount / totalTickets) * 100) : 0;
+      const humanReviewRate = totalTickets ? Math.round((needsHumanCount / totalTickets) * 100) : 0;
+      const averageConfidence = totalTickets ? Number((confidenceSum / totalTickets).toFixed(1)) : 0;
+      const avgFirstResponseMinutes = firstRespCount ? Math.round((firstRespSumMin / firstRespCount) * 10) / 10 : null;
+      const slaMetRate = totalTickets ? Math.round((metCount / totalTickets) * 100) : 0;
+
+      res.json({
+        ...base,
+        totalTickets,
+        routineResolved: autoResolvedCount,
+        automatedCount: autoResolvedCount,
+        resolvedTotalCount,
+        deflectionRate,
+        resolvedRate,
+        urgentEscalations,
+        humanReviewRate,
+        averageConfidence,
+        pendingApprovals: byActionStatus.pending_approval || 0,
+        needsHumanCount,
+        guardrailTriggeredCount,
+        injectionDetectedCount,
+        technicalIncidentCount,
+        slaMetRate,
+        slaMetCount: metCount,
+        slaBreachedCount: breachedCount,
+        slaAtRiskCount: atRiskCount,
+        avgFirstResponseMinutes,
+        assignedCount,
+        byCategory,
+        byQueue,
+        byUrgency,
+        byActionStatus,
+        queueStats: Object.values(queueStatsMap),
+      });
     })
   );
 

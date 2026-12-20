@@ -26,6 +26,7 @@ export const ROLE_NAV = {
     { id: "my_tickets", label: "My Tickets", icon: Ticket },
     { id: "notifications", label: "Notifications", icon: Bell },
     { id: "kb", label: "Help Center", icon: BookOpen },
+    { id: "settings", label: "Settings", icon: Settings },
   ],
   reviewer: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
